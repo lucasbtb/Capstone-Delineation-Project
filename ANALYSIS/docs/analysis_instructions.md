@@ -67,6 +67,8 @@ All the problem funcions can call helpers. All the problems functions should be 
 A main function exists in fix_problems.py that runs every other function.
 Furthermore, all functions should be able to be ran also on a single delineation.
 
+1) If a delineation contains more than 9 nuclei, flag it for review. Then keep only the 9 nuclei that best match the nuclei in the other delineations, and discard the rest. Do this one at a time: find the nucleus with the strongest match to a nucleus in the other delineations, assign it that nucleus's label, and remove both from consideration. Then repeat with the next-best match, and continue until all 9 labels have been assigned.
+
 2) If less than 9 nuclei dont save the delineation
 
 3) For each delineation if there exist a pixel that is not adjacent in 3D (with some margin) to the main structure of the nuclei, delete the stray points

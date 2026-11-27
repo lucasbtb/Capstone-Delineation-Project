@@ -111,13 +111,18 @@ the problem columns: rerun `fix_problems.py` after it.
 
 ### Problems
 
+Run order (`PROBLEMS`): `swapped_labels` → `extra_nuclei` → `nuclei` → the others. Swapped labels run first
+(instructions, solution 4), and `extra_nuclei` before `nuclei`, so that labels outside 1–9 are renumbered
+instead of the file being deleted.
+
 | # | Problem (instructions) | Function | Status |
 |---|---|---|---|
-| 1 | Do not keep files with more or fewer nuclei | `nuclei` | **Done.** Flags a mask whose labels are not exactly 1–9 (missing, extra, empty). Fix: the file is **deleted**, its row stays with the reason. On the current data: **23 delineations** (e.g. `missing 9`, `extra 10`, `missing 7; extra 12 13`); 385 remain |
+| 1 | Delineation has more than 9 nuclei | `extra_nuclei` | **Done** (solution 1). Flags a mask with more than 9 different labels. Fix: builds the consensus of the **other** raters of the scan (majority vote, same as `swapped_labels`), computes the Dice of every (label, consensus nucleus) pair, then assigns greedily: the pair with the highest Dice first (the label takes that nucleus's number), both removed, and so on until the 9 nuclei are assigned. Labels left over are set to 0. If fewer than 9 nuclei could be matched, problem 2 deletes the file next. Scans with fewer than 3 raters are only flagged (`not fixed (only 2 raters, < 3)…`). Fix text: `fixed: 10 labels (1 2 … 10); kept 1 (Dice 0.62), …, 10->7 (Dice 0.47); discarded 8 (171 voxels)`. On the current data (scratch run, after `swapped_labels`): **4 delineations** (C_009_2_9_4, C_015_1_3_4, C_053_2_14_2 fixed and kept; C_017_1_3_4 fixed but then deleted by problem 2, see "Things to worry about" 12). Idempotent (checked: 4 flagged, then 0) |
+| 2 | Delineation has fewer than 9 nuclei | `nuclei` | **Done.** Flags a mask with a label of 1–9 missing, or empty. Fix: the file is **deleted**, its row stays with the reason (`deleted: missing 9`). Extra labels are no longer handled here (problem 1). On the current data (scratch run, after `swapped_labels` and `extra_nuclei`): **19 delineations**; 389 remain (before: 23 deleted for missing *or* extra labels) |
 | 2 | Check the left-right orientation | `lr_flip` | Not implemented. Header orientation is already handled by `build_clean_data.py`. A test that mirrored masks matching the other raters better was tried and removed: the only file it flagged (16i SUBC002_ses2) looks like a wrong scan |
 | 3 | Stray points | `stray_points` | **Done.** For each label, the connected pieces (26-connectivity) are found; the **2 largest** are the main structure (each nucleus is drawn in both hemispheres, so one piece per side). Any other piece farther than **5 mm** (`STRAY_MARGIN_MM`) from them is stray. Fix: the stray voxels are **set to 0**, the file is rewritten in place. Fix text: `fixed: 231 voxels removed (label 4: 3 pieces, 231 voxels)`. On the current data (after problem 1): **143 of 383 delineations**, 2,493 voxels removed in total (median 3 per file, max 822 on `C_003_2_16_2`, a probable wrong scan). Idempotent (checked: 143 flagged, then 0). ~2 min 40 s |
 | 4 | Incomplete delineation | `incomplete` | Not implemented. The viewer flags abnormal volumes (< 50 % or > 200 % of the median) |
-| 5 | Swapped labels | `swapped_labels` | Not implemented. Analysis so far: labels 1–6 are almost always right; mix-ups concern nuclei 7, 8, 9, and some raters used 10–13 or 35 for them (e.g. 3g: 12 → 9, 13 → 7; 5e: 35 → 9). Note: problem 1 currently deletes these files before problem 5 could relabel them |
+| 5 | Swapped labels | `swapped_labels` | Not implemented. Analysis so far: labels 1–6 are almost always right; mix-ups concern nuclei 7, 8, 9, and some raters used 10–13 or 35 for them (e.g. 3g: 12 → 9, 13 → 7; 5e: 35 → 9). Now runs first, before problems 1 and 2, so these files are relabelled instead of deleted |
 | 6 | Points placed far from the nuclei by mistake | `far_points` | Not implemented. Close to problem 3 |
 | 7 | Rater stopped halfway | `stopped_halfway` | Not implemented. Close to problem 4 |
 | 8 | Missing frames | `missing_frames` | Not implemented. The viewer flags gaps between slices |
@@ -188,12 +193,24 @@ vs the reference 0.77, whole-thalamus Dice 0.88; 14 masks with a mean Dice < 0.5
    and `02_new_delineations.csv`, `02_new_subjects.csv` (from the old `02_new_clean.py`). Nothing reads them; they
    could not be deleted automatically and are left for you to remove.
 
+12. **Problem 1 depends on the other raters agreeing.** When the other raters of a scan disagree on a nucleus,
+   the majority vote has no voxel for it and no label can be matched to it. On C_017_1, raters 3_1 and 3_3 have
+   labels 8 and 9 swapped relative to each other (and 16_2 is a probable wrong scan), so the consensus is empty for
+   8 and 9: C_017_1_3_4 keeps only 7 nuclei, its labels 8, 9, 12 (2,496 voxels) are discarded and problem 2 then
+   deletes the file. Possible improvement (instructions change): keep a label of 1–9 as itself when its nucleus
+   could not be matched, instead of discarding it.
+13. **Problem 1 can discard a real label 1–9.** The greedy matching treats every label the same: in C_009_2_9_4 the
+   rater's label 8 matches consensus nucleus 3 (Dice 0.54) better than the rater's own label 3 (55 voxels), so label 3
+   is discarded and 8 becomes 3. Low Dice matches are accepted (lowest kept so far: 0.34, 12 → 7); the fix text lists
+   every Dice so these can be checked in the viewer.
 ## Suggested changes to `analysis_instructions.md`
 - The "Problems" list of "Further problems" and the "Definition précise des problèmes" section are still in French.
 - Decide what to do with known wrong scans (16i SUBC002–004_ses2).
 - Problems 3 / 6 and 4 / 7 overlap (stray points vs points far from the nuclei; incomplete vs stopped halfway):
   they could be merged, or their difference made explicit.
-- Problem 5 (swapped labels) should probably run before problem 1, so that relabelled masks are not deleted.
+- The "Problems" list mixes numbered and unnumbered items (several `1.`), and the problem numbers in the
+  instructions no longer match the old numbering used in parts of this file and in `fix_problems.py`.
+- Problem 1: say what to do when a nucleus cannot be matched (empty consensus), see "Things to worry about" 12.
 
 ## Decision history
 
@@ -232,3 +249,7 @@ vs the reference 0.77, whole-thalamus Dice 0.88; 14 masks with a mean Dice < 0.5
 - 2026-11-25 — `run_problem` fix: with pandas 3, a `_flag` column read back from the CSV with empty cells (rows of
   deleted files) is typed `str` and refused booleans, so a second run of any problem after `nuclei` crashed. The
   columns are now converted to `object` before writing.
+- 2026-11-26 — Problem 1 (more than 9 nuclei) implemented as `extra_nuclei` (solution 1: greedy matching to the
+  consensus of the other raters, best Dice first). `nuclei` now only handles problem 2 (fewer than 9 nuclei / empty).
+  Run order changed to `swapped_labels`, `extra_nuclei`, `nuclei`, … (solution 4: swapped labels before problems 1–2).
+  Tested on a scratch copy: 4 flagged and fixed, 0 on a second run; `nuclei` deletes 19 files instead of 23.

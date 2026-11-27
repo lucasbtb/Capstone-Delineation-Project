@@ -17,12 +17,13 @@ run_problem() applies one problem to every delineation (or to some of them) and 
 changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
 are skipped (their columns keep the values that explain why they were deleted).
 
-Problems (PROBLEMS below, in the order of the instructions):
-  nuclei          1. more or fewer nuclei than 1-9                  -> implemented: the file is deleted
-  lr_flip         2. left-right orientation                          -> not implemented yet
+Problems (PROBLEMS below, in run order):
+  swapped_labels  4. swapped labels                                  -> implemented: labels renumbered
+  extra_nuclei    1. more than 9 nuclei                              -> implemented: best 9 kept, the rest set to 0
+  nuclei          2. fewer than 9 nuclei (or empty mask)             -> implemented: the file is deleted
+  lr_flip            left-right orientation                          -> not implemented yet
   stray_points    3. stray points                                    -> implemented: stray voxels set to 0
-  incomplete      4. incomplete delineation                          -> not implemented yet
-  swapped_labels  5. swapped labels                                  -> not implemented yet
+  incomplete         incomplete delineation                          -> not implemented yet
   far_points      6. points placed far from the nuclei by mistake    -> not implemented yet
   stopped_halfway 7. rater stopped halfway through the delineation   -> not implemented yet
   missing_frames  8. missing frames (slices)                         -> not implemented yet
@@ -106,16 +107,15 @@ EXPECTED_LABELS = set(range(1, 10))  # 9 thalamic nuclei, 0 = background
 
 
 def nuclei(d, no_changes=False):
-    """1. More or fewer nuclei than labels 1-9 (missing, extra or empty mask). Fix: the file is deleted."""
+    """2. Fewer nuclei than labels 1-9 (missing label or empty mask). Fix: the file is deleted.
+    Extra labels (more than 9 nuclei) are problem 1, `extra_nuclei`, which runs before."""
     labels = get_labels(d.data)
-    missing, extra = EXPECTED_LABELS - labels, labels - EXPECTED_LABELS
+    missing = EXPECTED_LABELS - labels
     if not labels:
         detail = "empty mask"
+    elif missing:
+        detail = "missing " + " ".join(map(str, sorted(missing)))
     else:
-        detail = "; ".join(p for p in (
-            ("missing " + " ".join(map(str, sorted(missing)))) if missing else "",
-            ("extra " + " ".join(map(str, sorted(extra)))) if extra else "") if p)
-    if not detail:
         return False, ""
     if no_changes:
         return True, f"not fixed (no_changes): {detail}"
@@ -286,6 +286,73 @@ def swapped_labels(d, no_changes=False):
     return True, f"fixed: relabelled {detail}"
 
 
+def extra_nuclei(d, no_changes=False):
+    """1. More than 9 nuclei (more than 9 different labels). The delineation is flagged for review, then
+    only the 9 labels that best match the nuclei of the other delineations of the scan are kept.
+    The other delineations = consensus of the OTHER raters of the same scan (majority vote, as in
+    swapped_labels). Matching is greedy, one pair at a time: the (label, consensus nucleus) pair with the
+    highest Dice is assigned (the label takes that nucleus's number), both are removed from consideration,
+    and so on until the 9 nuclei are assigned or no label overlaps a free nucleus. Unassigned labels are set
+    to 0. If fewer than 9 nuclei could be assigned, problem 2 (`nuclei`) deletes the file afterwards.
+    Scans with fewer than 3 raters (no reliable consensus) are only flagged.
+    Idempotent: a fixed file has at most 9 labels and is not flagged again."""
+    data = d.data
+    labels = sorted(get_labels(data) or ())
+    if len(labels) <= len(EXPECTED_LABELS):
+        return False, ""
+    count = f"{len(labels)} labels ({' '.join(map(str, labels))})"
+    peers = [p for p in d.peers() if p.data.shape == data.shape]
+    if len(peers) + 1 < MIN_RATERS:
+        n = len(peers) + 1
+        return True, f"not fixed (only {n} rater{'s' if n != 1 else ''}, < {MIN_RATERS}): {count}, check manually in the viewer"
+
+    # work in the box around everything that is labelled (delineation + peers)
+    union = data != 0
+    for p in peers:
+        union |= p.data != 0
+    box = ndimage.find_objects(union.astype(np.int8))[0]
+    sub = data[box]
+    consensus = _consensus([p.data[box] for p in peers], sub.shape)
+    if not consensus.any():
+        return True, f"not fixed (empty consensus of the other raters): {count}, check manually in the viewer"
+
+    # Dice of every (label, consensus nucleus) pair that overlaps
+    cons_size = np.bincount(consensus.ravel(), minlength=len(EXPECTED_LABELS) + 1)
+    pairs = []
+    for label in labels:
+        mask = sub == label
+        overlap = np.bincount(consensus[mask], minlength=len(EXPECTED_LABELS) + 1)
+        for c in EXPECTED_LABELS:
+            if overlap[c]:
+                pairs.append((_dice(overlap[c], mask.sum(), cons_size[c]), label, c))
+
+    # greedy: strongest match first; ties broken by label then nucleus number, so the result is reproducible
+    assigned, taken = {}, set()  # label -> (nucleus, Dice); nuclei already given to a label
+    for dice_lc, label, c in sorted(pairs, key=lambda t: (-t[0], t[1], t[2])):
+        if label not in assigned and c not in taken:
+            assigned[label] = (c, dice_lc)
+            taken.add(c)
+            if len(assigned) == len(EXPECTED_LABELS):
+                break
+
+    discarded = [l for l in labels if l not in assigned]
+    voxels = {l: int((data == l).sum()) for l in discarded}
+    parts = [f"{count}; kept " + ", ".join(
+        f"{l}" + (f"->{c}" if c != l else "") + f" (Dice {v:.2f})" for l, (c, v) in sorted(assigned.items()))]
+    parts.append("discarded " + ", ".join(f"{l} ({voxels[l]} voxels)" for l in discarded))
+    unassigned = sorted(EXPECTED_LABELS - {c for c, _ in assigned.values()})
+    if unassigned:
+        parts.append("nuclei not matched: " + " ".join(map(str, unassigned)))
+    detail = "; ".join(parts)
+    if no_changes:
+        return True, f"not fixed (no_changes): {detail}"
+    fixed = np.zeros_like(data)
+    for label, (c, _) in assigned.items():
+        fixed[data == label] = c  # compared with the ORIGINAL voxels: simultaneous, no label is relabelled twice
+    d.save(fixed)
+    return True, f"fixed: {detail}"
+
+
 def far_points(d, no_changes=False):
     """6. Points placed far from the nuclei by mistake."""
     raise NotImplementedError
@@ -306,7 +373,9 @@ def shifted_scan(d, no_changes=False):
     raise NotImplementedError
 
 
-PROBLEMS = {f.__name__: f for f in (nuclei, lr_flip, stray_points, incomplete, swapped_labels,
+# Run order: swapped_labels before extra_nuclei and nuclei (instructions, solution 4), and extra_nuclei
+# before nuclei, so that labels outside 1-9 are relabelled instead of the file being deleted.
+PROBLEMS = {f.__name__: f for f in (swapped_labels, extra_nuclei, nuclei, lr_flip, stray_points, incomplete,
                                     far_points, stopped_halfway, missing_frames, shifted_scan)}
 
 
