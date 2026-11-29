@@ -24,12 +24,12 @@ leaves the table unchanged. Every action is also appended to RESULTS/fix_problem
 (time, problem, index, delineation, fix); build_clean_data.py resets that log with DELINEATION_CLEAN.
 Check: python ANALYSIS/tests/test_rerun.py
 
-Problems (PROBLEMS below, in the order of the instructions):
+Problems (PROBLEMS below, in their run order; swapped_labels first so that relabelled files are not deleted):
+  swapped_labels  5. swapped labels                                  -> implemented: labels renumbered
   nuclei          1. more or fewer nuclei than 1-9                  -> implemented: the file is deleted
   lr_flip         2. left-right orientation                          -> not implemented yet
   stray_points    3. stray points                                    -> implemented: stray voxels set to 0
   incomplete      4. incomplete delineation                          -> not implemented yet
-  swapped_labels  5. swapped labels                                  -> not implemented yet
   far_points      6. points placed far from the nuclei by mistake    -> not implemented yet
   stopped_halfway 7. rater stopped halfway through the delineation   -> not implemented yet
   missing_frames  8. missing frames (slices)                         -> not implemented yet
@@ -317,7 +317,9 @@ def shifted_scan(d, no_changes=False):
     raise NotImplementedError
 
 
-PROBLEMS = {f.__name__: f for f in (nuclei, lr_flip, stray_points, incomplete, swapped_labels,
+# Run order: swapped_labels FIRST (instructions: before problems 1-2), so that a delineation whose nuclei are
+# only numbered differently (e.g. 9 drawn as 35) is relabelled instead of being deleted by `nuclei`.
+PROBLEMS = {f.__name__: f for f in (swapped_labels, nuclei, lr_flip, stray_points, incomplete,
                                     far_points, stopped_halfway, missing_frames, shifted_scan)}
 
 
