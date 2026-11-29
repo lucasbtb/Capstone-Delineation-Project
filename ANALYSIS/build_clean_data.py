@@ -57,6 +57,7 @@ RAW = ROOT / "DATA" / "DELINEATION_DATA"
 PERSONAL = ROOT / "DATA" / "completed_personal_delineation"  # the team's own delineations (flat folder)
 OUT = ROOT / "DATA" / "DELINEATION_CLEAN"
 REPORT = ROOT / "RESULTS" / "build_clean_data_report.csv"
+FIX_LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # written by fix_problems.py, reset with DELINEATION_CLEAN
 WORKERS = min(8, os.cpu_count() or 1)  # files read in parallel in pass 1
 ACTIONS = {"wrong type": "converted to .nii.gz", "header": "reoriented", "name corrected": "placed with the corrected name"}
 
@@ -277,6 +278,7 @@ def main(workers=WORKERS):
     if OUT.exists():
         assert OUT.name == "DELINEATION_CLEAN" and OUT.parent.name == "DATA"
         shutil.rmtree(OUT)  # generated folder: recreated on every run
+    FIX_LOG.unlink(missing_ok=True)  # the fix_problems.py log described files that no longer exist
     rows, new_file = [], {}  # new_file: raw file -> the delineation it became
     for (scantype, sid, session, rater), f in sorted(kept.items(), key=lambda kv: (kv[0][:3], rater_key(kv[0][3]))):
         scan = f"{scantype}_{sid}_{session}"
