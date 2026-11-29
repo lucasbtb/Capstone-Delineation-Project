@@ -2,7 +2,10 @@
 build_clean_data.py — Reorganises DATA/DELINEATION_DATA by scan into DATA/DELINEATION_CLEAN.
 
 Spec (docs/analysis_instructions.md, "Initial problems and build_clean_data.py", plus instructions of 2026-11-15):
-  - takes all the delineations in DELINEATION_DATA;
+  - takes all the delineations in DELINEATION_DATA, plus the team's own delineations in
+    DATA/completed_personal_delineation (flat folder, 'SUBC013_ses1_<firstname>_manual_seg.nii.gz'):
+    same checks, raters of group 99 with fixed numbers (TEAM: eliott 99_1, hector 99_2, lucas 99_3,
+    pia 99_4); a file with no known first name is not copied. Missing folder = no team delineations;
   - one folder per scan (C|G + ID + session), files renamed '{G|C}_<ID>_{1|2}_<rater>.nii.gz':
         DELINEATION_CLEAN/C_001_1/C_001_1_3_2.nii.gz
   - raters with no delineation (empty folder) are removed; the rater ID is '<group>_<number>': the group
@@ -28,7 +31,7 @@ Outputs (DATA/DELINEATION_CLEAN/ is emptied and recreated on every run):
                                  original_file, issue (wrong type, MRI, duplicate, name corrected,
                                  reoriented...), action, new_file (the delineation it became,
                                  empty if not copied). A delineation with no row was copied unchanged.
-Never modifies DATA/DELINEATION_DATA. Raw files are read in parallel (WORKERS processes, 8 at most):
+Never modifies DATA/DELINEATION_DATA nor DATA/completed_personal_delineation. Raw files are read in parallel (WORKERS processes, 8 at most):
 a full run takes ~7 s.
 Usage: python ANALYSIS/build_clean_data.py
 """
@@ -51,10 +54,30 @@ from helpers import fix_orientation, get_labels, scan_key, split_name
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "DATA" / "DELINEATION_DATA"
+PERSONAL = ROOT / "DATA" / "completed_personal_delineation"  # the team's own delineations (flat folder)
 OUT = ROOT / "DATA" / "DELINEATION_CLEAN"
 REPORT = ROOT / "RESULTS" / "build_clean_data_report.csv"
 WORKERS = min(8, os.cpu_count() or 1)  # files read in parallel in pass 1
 ACTIONS = {"wrong type": "converted to .nii.gz", "header": "reoriented", "name corrected": "placed with the corrected name"}
+
+
+# The team's own delineations (DATA/completed_personal_delineation, files 'SUBC013_ses1_<firstname>_manual_seg...'):
+# raters of group 99, fixed numbers so that adding a file never renumbers anyone.
+TEAM_GROUP = 99
+TEAM = {"eliott": 1, "hector": 2, "lucas": 3, "pia": 4}
+
+
+def team_rater(filename):
+    """'SUBC013_ses1_lucas_manual_seg.nii.gz' -> ('lucas', '99_3'), or (None, None) if no known first name."""
+    words = set(re.split(r"[^a-z]+", filename.lower()))
+    names = [n for n in TEAM if n in words]
+    return (names[0], f"{TEAM_GROUP}_{TEAM[names[0]]}") if len(names) == 1 else (None, None)
+
+
+def source_path(path):
+    """Path shown in the report: relative to DELINEATION_DATA for the Drive files
+    ('Group 15/Rater 15a/...'), relative to DATA for the team's files ('completed_personal_delineation/...')."""
+    return (path.relative_to(RAW) if path.is_relative_to(RAW) else path.relative_to(RAW.parent)).as_posix()
 
 
 def rater_order(folder):
@@ -195,7 +218,7 @@ def main(workers=WORKERS):
     report = []  # one row per raw file not copied as it was
 
     def note(path, issue, action):
-        report.append({"original_file": path.relative_to(RAW).as_posix(), "issue": issue, "action": action})
+        report.append({"original_file": source_path(path), "issue": issue, "action": action})
 
     # raters: non-empty folders; within each group numbered 1, 2, 3... -> ID '<group>_<number>'
     folders = [d for g in RAW.iterdir() if g.is_dir() for d in g.iterdir() if d.is_dir()]
@@ -209,6 +232,14 @@ def main(workers=WORKERS):
     # pass 1: read every file (in parallel), decide what to copy; results come back in file order
     jobs = [(path, folder.name.strip().replace("Rater ", ""), new_id[folder])
             for folder in raters for path in sorted(p for p in folder.rglob("*") if p.is_file())]
+    # the team's own delineations: same checks, rater '99_<n>' read from the first name in the file name
+    personal = sorted(p for p in PERSONAL.rglob("*") if p.is_file()) if PERSONAL.is_dir() else []
+    for path in personal:
+        name, rater = team_rater(path.name)
+        if rater is None:
+            note(path, f"no team first name in the name (expected one of: {', '.join(TEAM)})", "not copied")
+        else:
+            jobs.append((path, name, rater))
     candidates = defaultdict(list)  # (scantype, ID, session, rater) -> readable masks
     with ProcessPoolExecutor(max_workers=workers) as pool:
         for path, outcome in zip((j[0] for j in jobs), pool.map(inspect_file, jobs, chunksize=8)):
@@ -227,9 +258,9 @@ def main(workers=WORKERS):
             best, *older = sorted(files, key=lambda f: -f["path"].stat().st_mtime)
             for o in older:
                 if o["hash"] == best["hash"]:
-                    note(o["path"], f"duplicate: exact copy of {best['path'].relative_to(RAW).as_posix()}", "not copied")
+                    note(o["path"], f"duplicate: exact copy of {source_path(best['path'])}", "not copied")
                 else:
-                    note(o["path"], f"duplicate: older version of {best['path'].relative_to(RAW).as_posix()} "
+                    note(o["path"], f"duplicate: older version of {source_path(best['path'])} "
                                     f"(different content)", "not copied (the latest file is kept)")
             kept[key] = best
             for fix in best["fixes"]:
@@ -237,7 +268,7 @@ def main(workers=WORKERS):
             continue
         best, *copies = sorted(files, key=lambda f: (f["layers"] != ["gzip"], str(f["path"])))
         for c in copies:
-            note(c["path"], f"duplicate: exact copy of {best['path'].relative_to(RAW).as_posix()}", "not copied")
+            note(c["path"], f"duplicate: exact copy of {source_path(best['path'])}", "not copied")
         kept[key] = best
         for fix in best["fixes"]:
             note(best["path"], fix, next(a for k, a in ACTIONS.items() if fix.startswith(k)))
@@ -258,7 +289,7 @@ def main(workers=WORKERS):
             if f["reoriented"]:
                 nifti = fix_orientation(read_image(nifti)).to_bytes()
             dst.write_bytes(gzip.compress(nifti, compresslevel=6))
-        new_file[f["path"].relative_to(RAW).as_posix()] = dst.relative_to(ROOT).as_posix()
+        new_file[source_path(f["path"])] = dst.relative_to(ROOT).as_posix()
         rows.append({"filepath": dst.relative_to(ROOT).as_posix(), "scantype": scantype,
                      "delineationID": sid, "session": int(session), "raterID": rater})
 
@@ -275,11 +306,17 @@ def main(workers=WORKERS):
 
     # summary
     n_raw = sum(1 for d in raters for p in d.rglob("*") if p.is_file())
-    print(f"{len(delineations)} delineations written to {OUT.relative_to(ROOT)}/ from {n_raw} raw files: "
+    n_team = delineations.raterID.str.startswith(f"{TEAM_GROUP}_").sum()
+    print(f"{len(delineations)} delineations written to {OUT.relative_to(ROOT)}/ from {n_raw} raw files "
+          f"+ {len(personal)} team files: "
           f"{delineations.filepath.str.split('/').str[2].nunique()} scans, "
           f"{len(delineations[['scantype', 'delineationID']].drop_duplicates())} subjects")
     print(f"{len(raters)} raters kept, numbered <group>_<n> within each group "
           f"({len(folders) - len(raters)} empty folders removed)")
+    if PERSONAL.is_dir():
+        print(f"Team (group {TEAM_GROUP}, {PERSONAL.relative_to(ROOT)}): {n_team} delineations")
+    else:
+        print(f"Team folder {PERSONAL.relative_to(ROOT)} not found: no team delineations")
     print(f"Report ({REPORT.relative_to(ROOT)}):")
     summary = report_df.assign(issue=report_df.issue.str.replace(r"[:(].*", "", regex=True).str.strip())
     for (issue, action), k in summary.groupby(["issue", "action"]).size().sort_values(ascending=False).items():
