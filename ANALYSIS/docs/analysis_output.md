@@ -36,12 +36,13 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `tests/test_rerun.py` | Checks on a synthetic scan (temporary folder, never `DATA/`) that a 2nd run of `fix_problems.py` changes nothing and keeps the fix history (~5 s) |
 | `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; a **before / after page** showing what `fix_problems.py` changed in each file; a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
+| `docs/flagging_improvement_plan.md` | Plan (and diagnostic numbers) to improve the automatic flagging from the manual review in `RESULTS/error_report/` |
 
 Run order:
 
 ```
 pip install -r requirements.txt                 # once
-python ANALYSIS/build_clean_data.py             # DATA/DELINEATION_CLEAN + delineations.csv, RESULTS/build_clean_data_report.csv
+python ANALYSIS/build_clean_data.py             # DATA/DELINEATION_CLEAN + delineations.csv (copy in RESULTS/CLEAN_DELINEATION), RESULTS/build_clean_data_report.csv
 python ANALYSIS/fix_problems.py                 # flag + fix the further problems (--no-changes: flag only)
 python ANALYSIS/staple.py                       # STAPLE references, 4 scans in parallel (--workers N, --resume)
 python ANALYSIS/viewer/build_viewer.py          # then open RESULTS/viewer/index.html (also builds before_after.html)
@@ -71,7 +72,7 @@ Every script rebuilds its outputs from scratch: rerun the later steps after chan
 | One folder per scan (C/G ID + session) | e.g. `C_001_1/` = subject C 001, session 1 (110 scans) |
 | Renamed `{G\|C}_<ID>_{1\|2}_<ratergroup>_<raterid>` | e.g. `C_001_1_3_2.nii.gz` = rater 2 of group 3 |
 | Raters with no delineation removed, the others renumbered | Empty rater folders removed (86); within each group the remaining raters are numbered 1, 2, 3… in their original letter order (Group 3 with 3a empty, 3b, 3d → `3_1`, `3_2`) |
-| Dataframe `index, filepath, scantype, delineationID, session, raterID` | `DATA/DELINEATION_CLEAN/delineations.csv` (425 rows). Extra column, not in the instructions: `raw_filepath`, the raw file each clean file was made from (relative to the project root, e.g. `DATA/DELINEATION_DATA/Group 1/Rater 1a/SUBC001_ses1_Rater1a_manual_seg.nii.gz`) |
+| Dataframe `index, filepath, scantype, delineationID, session, raterID` | `DATA/DELINEATION_CLEAN/delineations.csv` (425 rows), duplicated as `RESULTS/CLEAN_DELINEATION/delineations.csv` (versioned, since `DATA/` is git-ignored; `fix_problems.py` refreshes the copy every time it saves the table, so both stay identical). Extra column, not in the instructions: `raw_filepath`, the raw file each clean file was made from (relative to the project root, e.g. `DATA/DELINEATION_DATA/Group 1/Rater 1a/SUBC001_ses1_Rater1a_manual_seg.nii.gz`) |
 | Unclear files are renamed | See problem 1 and `NAME_FIXES` |
 | Duplicates are handled | See problem 2 |
 
@@ -129,7 +130,7 @@ the problem columns: rerun `fix_problems.py` after it.
 
 | # | Problem (instructions) | Function | Status |
 |---|---|---|---|
-| 1 | Do not keep files with more or fewer nuclei | `nuclei` | **Done.** Flags a mask whose labels are not exactly 1–9 (missing, extra, empty). Fix: the file is **deleted**, its row stays with the reason. On the current data: **23 delineations** (e.g. `missing 9`, `extra 10`, `missing 7; extra 12 13`); 385 remain |
+| 1 | Do not keep files with more or fewer nuclei | `nuclei` | **Done.** Flags a mask whose labels are not exactly 1–9 (missing, extra, empty). Fix: the file is **deleted**, its row stays with the reason. On the current data: **23 delineations** (e.g. `missing 9`, `extra 10`, `missing 7; extra 12 13`); 385 remain. **Planned:** split into `extra_nuclei` (outliers removed, real nuclei left to `swapped_labels`) and `missing_nuclei` (deleted, missing nuclei listed), see `flagging_improvement_plan.md` |
 | 2 | Check the left-right orientation | `lr_flip` | Not implemented. Header orientation is already handled by `build_clean_data.py`. A test that mirrored masks matching the other raters better was tried and removed: the only file it flagged (16i SUBC002_ses2) looks like a wrong scan |
 | 3 | Stray points | `stray_points` | **Done.** For each label, the connected pieces (26-connectivity) are found; the **2 largest** are the main structure (each nucleus is drawn in both hemispheres, so one piece per side). Any other piece farther than **5 mm** (`STRAY_MARGIN_MM`) from them is stray. Fix: the stray voxels are **set to 0**, the file is rewritten in place. Fix text: `fixed: 231 voxels removed (label 4: 3 pieces, 231 voxels)`. On the current data (after problem 1): **143 of 383 delineations**, 2,493 voxels removed in total (median 3 per file, max 822 on `C_003_2_16_2`, a probable wrong scan). Idempotent (checked: 143 flagged, then 0). ~2 min 40 s |
 | 4 | Incomplete delineation | `incomplete` | Not implemented. The viewer flags abnormal volumes (< 50 % or > 200 % of the median) |
@@ -224,6 +225,13 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
    no voxel in it, so a hole inside a slice or a nucleus partly missing from one slice is not detected. A piece whose
    centre is on the wrong side of the left-right centre (very asymmetric masks) would be compared with the other
    nucleus and could hide or create a gap along x.
+15. **The manual review (2026-11-23/25) was made on the pre-fix data**, before `swapped_labels` and `stray_points`
+   existed. Its flags must be compared with the `build_clean_data.py` state (`DATA/DELINEATION_BEFORE_FIX` + unchanged
+   files), not with the current `DELINEATION_CLEAN`. Compared with it, today's algorithms miss most confirmed gaps
+   (`missing_frames` 3/29), every incomplete L3 (inferior Pulvinar not drawn), the shifted 16_2 and 5 of 11 swaps.
+   Numbers and plan: `ANALYSIS/docs/flagging_improvement_plan.md`.
+16. **`nuclei` deletes delineations whose extra labels are real nuclei.** 18 of the 20 extra labels are full
+   bilateral nuclei with a wrong number (usually replacing a missing one); only 2 are specks. Planned split, see 15.
 11. **Old files left in `RESULTS/`**: `01_inventory.csv`, `02_easy_clean.csv` (from deleted scripts, with local changes)
    and `02_new_delineations.csv`, `02_new_subjects.csv` (from the old `02_new_clean.py`). Nothing reads them; they
    could not be deleted automatically and are left for you to remove.
@@ -244,6 +252,10 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
 - Make the before / after copies an instruction (they are an addition for now), e.g. in "Further problems":
   "Before a fix changes or deletes a delineation, its file is copied to `DATA/DELINEATION_BEFORE_FIX`, so that every
   fix can be checked before / after in the viewer." Same for the `raw_filepath` column of the dataframe.
+
+- `nuclei` split (2026-11-30 request): "more than 9" and "fewer than 9" become two problems; > 9: outlier labels are
+  removed and the delineation stays in the pipeline; < 9 (after relabelling): deleted with the missing nuclei listed.
+  Full proposed wording: `flagging_improvement_plan.md`, section 3 (also incomplete, shifted, missing frame rules).
 
 ## Decision history
 
@@ -318,3 +330,12 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   from the thalamus (e.g. `C_001_1_1_2`, y = 212) made the drawing tiny. Each view now shows a window of 120 / zoom
   voxels around the cursor (ITK-SNAP-like), fitted to the panel width and recentred when the cursor leaves it;
   **Centre (C)** button: cursor on the left thalamus (as in `index.html`).
+- 2026-11-30 — `delineations.csv` also copied to `RESULTS/CLEAN_DELINEATION/` (by `build_clean_data.py` and every
+  table save of `fix_problems.py`), so the table is versioned (`DATA/` is git-ignored).
+- 2026-11-30 — Manual review analysed against the algorithms (non-STAPLE delineations only); plan written in
+  `ANALYSIS/docs/flagging_improvement_plan.md` (no code changed yet).
+- 2026-11-30 — `analysis_instructions.md` edited at the user's request (normally never edited by an AI): `nuclei`
+  split (> 9: outliers removed, real extra nuclei flagged with a suggestion; < 9 counted in total: deleted with the
+  missing nuclei listed), incomplete and shifted defined (flag only), missing frames need the other raters to draw
+  the nucleus on the empty slice, STAPLE only from ≥ 3 clean delineations. The former "6) TO IMPLEMENT" (missing
+  frames) is now numbered 5), as in the problem list. Code not changed yet (`flagging_improvement_plan.md`).

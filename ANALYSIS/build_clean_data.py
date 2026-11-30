@@ -29,6 +29,7 @@ Outputs (DATA/DELINEATION_CLEAN/ is emptied and recreated on every run; DATA/DEL
 made by fix_problems.py before its fixes, and RESULTS/fix_problems_log.csv are removed with it):
   DATA/DELINEATION_CLEAN/<scan>/<scan>_<rater>.nii.gz   the delineations
   DATA/DELINEATION_CLEAN/delineations.csv               the dataframe
+  RESULTS/CLEAN_DELINEATION/delineations.csv            an identical copy of it (kept in sync by fix_problems.py)
   RESULTS/build_clean_data_report.csv                   every raw file that was not copied as it was, one row per issue:
                                  original_file, issue (wrong type, MRI, duplicate, name corrected,
                                  reoriented...), action, new_file (the delineation it became,
@@ -59,6 +60,7 @@ RAW = ROOT / "DATA" / "DELINEATION_DATA"
 PERSONAL = ROOT / "DATA" / "completed_personal_delineation"  # the team's own delineations (flat folder)
 OUT = ROOT / "DATA" / "DELINEATION_CLEAN"
 REPORT = ROOT / "RESULTS" / "build_clean_data_report.csv"
+TABLE_COPY = ROOT / "RESULTS" / "CLEAN_DELINEATION" / "delineations.csv"  # duplicate of OUT/delineations.csv
 FIX_LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # written by fix_problems.py, reset with DELINEATION_CLEAN
 BEFORE_FIX = ROOT / "DATA" / "DELINEATION_BEFORE_FIX"  # copies made by fix_problems.py, reset with DELINEATION_CLEAN
 WORKERS = min(8, os.cpu_count() or 1)  # files read in parallel in pass 1
@@ -310,6 +312,8 @@ def main(workers=WORKERS):
     report_df = (pd.DataFrame(report, columns=["original_file", "issue", "action", "new_file"])
                  .sort_values("original_file"))
     delineations.to_csv(OUT / "delineations.csv", encoding="utf-8-sig")
+    TABLE_COPY.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(OUT / "delineations.csv", TABLE_COPY)  # same file, also kept in RESULTS
     REPORT.parent.mkdir(exist_ok=True)
     report_df.to_csv(REPORT, index=False, encoding="utf-8-sig")
 

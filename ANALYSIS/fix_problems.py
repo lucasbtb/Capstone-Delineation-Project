@@ -19,7 +19,8 @@ The before / after page of the viewer (ANALYSIS/viewer/build_before_after.py) co
 
 run_problem() applies one problem to every delineation (or to some of them) and writes the two columns
 '<name>_flag' and '<name>_fix' into delineations.csv. The table is saved right after every file that a fix
-changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
+changes (and at the end of each problem), so the files and the table never get out of sync; every save also
+copies the table to RESULTS/CLEAN_DELINEATION/delineations.csv. Delineations whose file was deleted by an earlier fix
 are skipped (their columns keep the values that explain why they were deleted).
 
 History is never lost on a rerun (merge_history): a '<name>_fix' cell keeps every earlier action
@@ -401,6 +402,9 @@ def save_table(table):
     tmp = TABLE.with_name(TABLE.name + ".part")
     table.to_csv(tmp, encoding="utf-8-sig")
     os.replace(tmp, TABLE)
+    copy = ROOT / "RESULTS" / "CLEAN_DELINEATION" / TABLE.name  # identical copy, kept in sync with the table
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(TABLE, copy)
 
 
 ACTIONS = ("fixed", "deleted")  # fix texts that record a change of the file: never lost on a rerun

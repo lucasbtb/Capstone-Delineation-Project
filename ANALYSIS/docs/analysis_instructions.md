@@ -52,12 +52,12 @@ Now we work with the data in DATA/DELINEATION_CLEAN
 
 ## Problems 
 
-1. Delineation has more than 9 nuclei
-2. Delineation has less than 9 nuclei
+1. Delineation has more than 9 nuclei (labels outside 1–9)
+2. Delineation has less than 9 nuclei (in total, counting the extra labels that are real nuclei)
 3. Stray points: small pieces separated from the nuclei
 4. Swapped labels: the label numbers do not match the nuclei / colours of DOCUMENTATION/given_documents/colors.md
 5. missing frame
-6. Incomplete delineation (missing frame)
+6. Incomplete delineation: a part of a nucleus that the other raters agree on is not drawn (e.g. inferior part of L3), or a nucleus is drawn on one side only
 7. The rater stopped halfway through the delineation
 8. Shifted delineation / wrong scan
 
@@ -68,8 +68,11 @@ For each of these problems, we define a function in fix_problems.py that iterate
 All the problem funcions can call helpers. All the problems functions should be idempotent = A second run changes neither the files nor delineations.csv
 A main function exists in fix_problems.py that runs every other function.
 Furthermore, all functions should be able to be ran also on a single delineation.
+Problems without a fix below are only flagged. The manual reviews exported from the viewer (RESULTS/error_report/) are the reference used to check the flagging.
 
-2) If less than 9 nuclei delete the delineation
+1) If more than 9 nuclei, each extra label is checked. If it is an outlier (less than 50 voxels, or all its pieces more than 5 mm from the nuclei 1–9), it is deleted and the delineation goes on through the pipeline. If it is a real nucleus, it is only flagged, with a suggested nucleus (from its position) to check by hand.
+
+2) If less than 9 nuclei in total, delete the delineation and write which nuclei are missing. Runs after 4).
 
 3) For each delineation if there exist a pixel that is not adjacent in 3D (with some margin) to the main structure of the nuclei, delete the stray points
 
@@ -81,14 +84,18 @@ relabel the delineation; otherwise only flag it. Scans with fewer than 3 raters 
 checked manually in the viewer. This problem runs before problems 1–2 (number of nuclei), so that
 relabelled delineations are not deleted.
 
-6) TO IMPLEMENT: For each delineation, we analyse it as 2D for each of the three axes. Then we flag all the delineations and spots where you have one set of coords that has somthh, the next one that dones'tn, and the one after that has again.
+5) For each delineation, we analyse it as 2D for each of the three axes. Then we flag all the delineations and spots where you have one set of coords that has somthh, the next one that dones'tn, and the one after that has again. A gap counts only if the other raters draw that nucleus on the empty slice.
+
+6) Incomplete delineation: flag only.
+
+8) Shifted delineation: the delineation overlaps the other raters poorly on every nucleus while its shapes are normal. Flag only.
 
 
 
 # Staple and staple.py
 
-For each scan with three or more delineations, a file is created that:
-- takes the clean delineations CLEAN_DELINEATIONS
+For each scan with three or more clean delineations, a file is created that:
+- takes the clean delineations CLEAN_DELINEATIONS. A delineation is not clean while it is still flagged for an incomplete delineation, a shifted delineation, swapped labels not fixed, real extra nuclei or missing frames (stray points do not count: they are fixed)
 - applies the staple algorithm to all the groups of delineations, thus producing a set of "reference delineations"
 - saves that in DATA/STAPLE
 - makes a report with statistics
