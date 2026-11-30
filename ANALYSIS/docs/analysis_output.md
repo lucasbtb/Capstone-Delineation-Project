@@ -36,6 +36,7 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `tests/test_rerun.py` | Checks on a synthetic scan (temporary folder, never `DATA/`) that a 2nd run of `fix_problems.py` changes nothing and keeps the fix history (~5 s) |
 | `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; a **before / after page** showing what `fix_problems.py` changed in each file; a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
+| `flag_benchmark.py` | Scores the flagging of `fix_problems.py` against the manual review (`RESULTS/error_report/`): runs `fix_problems.py` on the files as reviewed, in a temporary folder (never `DATA/`), writes `RESULTS/flag_benchmark/<run>/report.md` + `history.csv` (~40 s) |
 | `docs/flagging_improvement_plan.md` | Plan (and diagnostic numbers) to improve the automatic flagging from the manual review in `RESULTS/error_report/` |
 
 Run order:
@@ -46,6 +47,7 @@ python ANALYSIS/build_clean_data.py             # DATA/DELINEATION_CLEAN + delin
 python ANALYSIS/fix_problems.py                 # flag + fix the further problems (--no-changes: flag only)
 python ANALYSIS/staple.py                       # STAPLE references, 4 scans in parallel (--workers N, --resume)
 python ANALYSIS/viewer/build_viewer.py          # then open RESULTS/viewer/index.html (also builds before_after.html)
+python ANALYSIS/flag_benchmark.py --name <label> # scores of the flagging against the manual review (RESULTS/flag_benchmark/)
 ```
 
 Every script rebuilds its outputs from scratch: rerun the later steps after changing an earlier one.
@@ -339,3 +341,10 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   missing nuclei listed), incomplete and shifted defined (flag only), missing frames need the other raters to draw
   the nucleus on the empty slice, STAPLE only from ≥ 3 clean delineations. The former "6) TO IMPLEMENT" (missing
   frames) is now numbered 5), as in the problem list. Code not changed yet (`flagging_improvement_plan.md`).
+- 2026-11-30 — Step 1 of the flagging plan: `ANALYSIS/flag_benchmark.py`. Checked first that the reviewed state can be
+  rebuilt: the 120 delineations visible at review time are identical (voxel count and labels) to the viewer data of
+  2026-11-23 when read from `DATA/DELINEATION_BEFORE_FIX` (copy) or `DATA/DELINEATION_CLEAN`; the other 9 were already
+  deleted by `nuclei` (reviewer's decisions on them made without seeing the file: counted as "not seen"). The 34
+  reviewed scans were reviewed completely (129 delineations). Baseline run (`RESULTS/flag_benchmark/*_baseline`):
+  far 27/27, swapped 9/10, stray 59/67 (3 rejected flagged), gap 3/29, incomplete 0/11, shifted 0/2, nuclei: the
+  4 rejected deletions are deleted.

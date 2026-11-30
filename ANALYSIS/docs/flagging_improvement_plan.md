@@ -1,7 +1,7 @@
 # Flagging improvement plan (from the manual review of 2026-11-23/25)
 
 Plan to improve the automatic error flagging of `fix_problems.py` (and the viewer checks) using the manual review
-exported from the viewer. **Plan only: no code has been changed yet.** Status of each step at the end.
+exported from the viewer. Status of each step at the end (section 5).
 
 Sources (non-STAPLE rows only; STAPLE rows are ignored everywhere in this plan):
 - `RESULTS/error_report/review_viewer_2026-11-25_Delineations.csv`: 131 reviewed rater delineations.
@@ -146,8 +146,9 @@ something the step changed (problems, columns, file names, folders, run order, S
 - `README.md`, `DOCUMENTATION/context.md`: new scripts, folders (`RESULTS/flag_benchmark/`) and run order;
 - `DOCUMENTATION/questions.md`: open questions for the supervisors (e.g. what to do with real extra nuclei);
 - `.claude/agents/cleaning.md`: if it lists files or folders that change.
-`analysis_instructions.md` is never edited by an AI: its changes are only suggested (section 3 below, and
-`analysis_output.md`). A step is "done" in the status table only once its `.md` updates are made.
+`analysis_instructions.md` is edited only on the reviewer's explicit request (otherwise changes are suggested in
+section 3 below and in `analysis_output.md`). `README.md` is never edited by an AI. A step is "done" in the status
+table only once its `.md` updates are made.
 
 ## 3. Suggested changes to `analysis_instructions.md` (for the human to make)
 
@@ -200,7 +201,29 @@ nuclei or missing frames are left out (stray and far points do not count, they a
 | Step | Status |
 |---|---|
 | 0–1 diagnostics (numbers above) | done 2026-11-30, by throw-away scripts (not in the repo) |
-| 1 benchmark script | not started (decisions taken, ready to start) |
+| 1 benchmark script | **done** 2026-11-30: `ANALYSIS/flag_benchmark.py`, baseline in `RESULTS/flag_benchmark/2026-11-30_1839_baseline/` (see 'Benchmark runs') |
 | 2 learn the reviewer's criteria | 5 L3 cases looked at (rule: inferior part of L3 missing); rest not started |
 | 3a–3h | not started |
 | 4, 5 | not started |
+
+## 6. Benchmark runs
+
+`python ANALYSIS/flag_benchmark.py --name <label>`: every run is kept in `RESULTS/flag_benchmark/<date>_<label>/`
+(`report.md`, `items.csv`, `flags.csv`) and its scores appended to `RESULTS/flag_benchmark/history.csv`.
+
+How the reviewer's decisions are read:
+- reference data = the files as reviewed (checked identical to the viewer data of 2026-11-23); the 9 delineations
+  already deleted at review time were never seen: flags on them are counted as "not seen", not as false alarms;
+- an item 'confirmed' / 'added' is an error, 'rejected' is not, 'not decided' is left out; a reviewed delineation
+  where the reviewer marked nothing of a type is a "no error" for that type;
+- matching at the level of the label / side / slices named by the fix texts; `swapped_labels`, `nuclei`,
+  `shifted_scan`: whole delineation; `nuclei` items are about the deletion (error = must be deleted, rejected = must
+  be kept); abnormal volumes are only reported as "explained" by a flag on the same label (symptom, not a problem).
+
+| Run | far | gap | incomplete | nuclei (rejected deleted) | shifted | stray (rejected flagged) | swapped | volume explained |
+|---|---|---|---|---|---|---|---|---|
+| 2026-11-30 baseline | 27/27 | 3/29 | 0/11 | 4/4 deleted | 0/2 | 59/67 (3/7) | 9/10 | 49/78 |
+
+Baseline flags on nothing the reviewer marked: 21 `swapped_labels` (12 "only 1–2 raters / empty consensus: check
+manually", 9 others including 3 relabellings 7↔9 the reviewer did not flag: C_017_2_9_4, C_025_2_10_2, C_027_1_4_1),
+1 `stray_points` (C_003_2_16_2, the shifted rater), 1 `missing_frames` (C_001_2_7_2, label 3 L z 138–139).

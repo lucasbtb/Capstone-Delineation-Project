@@ -1,0 +1,13 @@
+﻿run,kind,name,errors,caught,recall,rejected,rejected_flagged,not_decided,flags,on_error,on_rejected,on_not_decided,on_not_seen,on_nothing_marked,precision
+2026-11-30_1839_baseline,type,far,27.0,27.0,100 %,0.0,0.0,1.0,,,,,,,
+2026-11-30_1839_baseline,type,gap,29.0,3.0,10 %,22.0,0.0,1.0,,,,,,,
+2026-11-30_1839_baseline,type,incomplete,11.0,0.0,0 %,0.0,0.0,0.0,,,,,,,
+2026-11-30_1839_baseline,type,nuclei,1.0,0.0,0 %,4.0,4.0,5.0,,,,,,,
+2026-11-30_1839_baseline,type,shifted,2.0,0.0,0 %,0.0,0.0,0.0,,,,,,,
+2026-11-30_1839_baseline,type,stray,67.0,59.0,88 %,7.0,3.0,1.0,,,,,,,
+2026-11-30_1839_baseline,type,swapped,10.0,9.0,90 %,0.0,0.0,0.0,,,,,,,
+2026-11-30_1839_baseline,type,volume,78.0,49.0,63 %,11.0,0.0,0.0,,,,,,,
+2026-11-30_1839_baseline,problem,missing_frames,,,,,,,5.0,3.0,0.0,1.0,0.0,1.0,75 %
+2026-11-30_1839_baseline,problem,nuclei,,,,,,,8.0,0.0,4.0,4.0,0.0,0.0,0 %
+2026-11-30_1839_baseline,problem,stray_points,,,,,,,62.0,58.0,0.0,1.0,2.0,1.0,98 %
+2026-11-30_1839_baseline,problem,swapped_labels,,,,,,,37.0,9.0,0.0,0.0,7.0,21.0,30 %
