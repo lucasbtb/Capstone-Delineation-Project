@@ -56,6 +56,7 @@ Now we work with the data in DATA/DELINEATION_CLEAN
 2. Delineation has less than 9 nuclei
 3. Stray points: small pieces separated from the nuclei
 4. Swapped labels: the label numbers do not match the nuclei / colours of DOCUMENTATION/given_documents/colors.md
+5. missing frame
 6. Incomplete delineation (missing frame)
 7. The rater stopped halfway through the delineation
 8. Shifted delineation / wrong scan
@@ -81,6 +82,10 @@ match is not the identity and clearly improves the agreement (Dice of the relabe
 relabel the delineation; otherwise only flag it. Scans with fewer than 3 raters are only flagged, to be
 checked manually in the viewer. This problem runs before problems 1–2 (number of nuclei), so that
 relabelled delineations are not deleted.
+
+6) TO IMPLEMENT: For each delineation, we analyse it as 2D for each of the three axes. Then we flag all the delineations and spots where you have one set of coords that has somthh, the next one that dones'tn, and the one after that has again.
+
+
 
 # Staple and staple.py
 

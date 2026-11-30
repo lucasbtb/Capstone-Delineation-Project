@@ -22,9 +22,11 @@ Spec (docs/analysis_instructions.md, "Initial problems and build_clean_data.py",
   - duplicates (same rater, same scan): exact copies (same voxels) -> one is copied;
     different content -> the most recently modified file is kept (earlier ones were unfinished saves);
   - a dataframe, saved next to the delineations: delineations.csv
-    (index, filepath, scantype, delineationID, session, raterID).
+    (index, filepath, scantype, delineationID, session, raterID, raw_filepath = the raw file it was made from,
+    relative to the project root).
 
-Outputs (DATA/DELINEATION_CLEAN/ is emptied and recreated on every run):
+Outputs (DATA/DELINEATION_CLEAN/ is emptied and recreated on every run; DATA/DELINEATION_BEFORE_FIX/, the copies
+made by fix_problems.py before its fixes, and RESULTS/fix_problems_log.csv are removed with it):
   DATA/DELINEATION_CLEAN/<scan>/<scan>_<rater>.nii.gz   the delineations
   DATA/DELINEATION_CLEAN/delineations.csv               the dataframe
   RESULTS/build_clean_data_report.csv                   every raw file that was not copied as it was, one row per issue:
@@ -58,6 +60,7 @@ PERSONAL = ROOT / "DATA" / "completed_personal_delineation"  # the team's own de
 OUT = ROOT / "DATA" / "DELINEATION_CLEAN"
 REPORT = ROOT / "RESULTS" / "build_clean_data_report.csv"
 FIX_LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # written by fix_problems.py, reset with DELINEATION_CLEAN
+BEFORE_FIX = ROOT / "DATA" / "DELINEATION_BEFORE_FIX"  # copies made by fix_problems.py, reset with DELINEATION_CLEAN
 WORKERS = min(8, os.cpu_count() or 1)  # files read in parallel in pass 1
 ACTIONS = {"wrong type": "converted to .nii.gz", "header": "reoriented", "name corrected": "placed with the corrected name"}
 
@@ -279,6 +282,9 @@ def main(workers=WORKERS):
         assert OUT.name == "DELINEATION_CLEAN" and OUT.parent.name == "DATA"
         shutil.rmtree(OUT)  # generated folder: recreated on every run
     FIX_LOG.unlink(missing_ok=True)  # the fix_problems.py log described files that no longer exist
+    if BEFORE_FIX.exists():  # copies before the fixes of the previous DELINEATION_CLEAN: no longer "before"
+        assert BEFORE_FIX.name == "DELINEATION_BEFORE_FIX" and BEFORE_FIX.parent.name == "DATA"
+        shutil.rmtree(BEFORE_FIX)
     rows, new_file = [], {}  # new_file: raw file -> the delineation it became
     for (scantype, sid, session, rater), f in sorted(kept.items(), key=lambda kv: (kv[0][:3], rater_key(kv[0][3]))):
         scan = f"{scantype}_{sid}_{session}"
@@ -293,7 +299,8 @@ def main(workers=WORKERS):
             dst.write_bytes(gzip.compress(nifti, compresslevel=6))
         new_file[source_path(f["path"])] = dst.relative_to(ROOT).as_posix()
         rows.append({"filepath": dst.relative_to(ROOT).as_posix(), "scantype": scantype,
-                     "delineationID": sid, "session": int(session), "raterID": rater})
+                     "delineationID": sid, "session": int(session), "raterID": rater,
+                     "raw_filepath": f["path"].relative_to(ROOT).as_posix()})
 
     # dataframe, next to the delineations
     delineations = pd.DataFrame(rows)

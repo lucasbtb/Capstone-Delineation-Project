@@ -9,8 +9,9 @@ Builds a small synthetic DELINEATION_CLEAN in a temporary folder (never touches 
   raters 1_4, 1_5  correct
 Then runs every problem twice and checks:
   - the 1st run fixed what it should (fix texts start with 'fixed' / 'deleted');
+  - every changed or deleted file was copied first to DELINEATION_BEFORE_FIX, identical to the original;
   - the 2nd run changes nothing: delineations.csv byte-identical, every file identical (checksums),
-    no new line in RESULTS/fix_problems_log.csv;
+    no new line in RESULTS/fix_problems_log.csv, the copies in DELINEATION_BEFORE_FIX are not rewritten;
   - merge_history keeps earlier actions and replaces only the current status.
 Usage: python ANALYSIS/tests/test_rerun.py      (prints OK, or stops at the first failed check)
 """
@@ -91,6 +92,8 @@ def test_rerun():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         clean = make_dataset(root)
+        originals = {p.name: hashlib.md5(p.read_bytes()).hexdigest() for p in clean.rglob("*.nii.gz")}
+        before = root / "DATA" / fp.BEFORE_NAME
         fp.ROOT, fp.CLEAN, fp.TABLE = root, clean, clean / "delineations.csv"
         fp.LOG = root / "RESULTS" / "fix_problems_log.csv"
 
@@ -102,12 +105,19 @@ def test_rerun():
         check(t.loc["1_3", "nuclei_fix"] == "deleted: missing 9", "1st run: delineation missing 9 deleted")
         n_log = len(pd.read_csv(fp.LOG))
         check(n_log >= 3, f"1st run: {n_log} actions in the log")
+        copies = {p.name: hashlib.md5(p.read_bytes()).hexdigest() for p in before.rglob("*.nii.gz")}
+        check(sorted(copies) == [f"C_001_1_{r}.nii.gz" for r in ("1_1", "1_2", "1_3")],
+              "1st run: the 3 changed / deleted files were copied to DELINEATION_BEFORE_FIX")
+        check(all(copies[n] == originals[n] for n in copies), "1st run: each copy is the file before any fix")
+        mtimes = {p.name: p.stat().st_mtime_ns for p in before.rglob("*.nii.gz")}
 
         fp.main()
         second = snapshot(clean, fp.LOG)
         check(second[0] == first[0], "2nd run: delineations.csv byte-identical (no fix erased)")
         check(second[1] == first[1], "2nd run: every file identical")
         check(second[2] == first[2], "2nd run: no new action in the log")
+        check({p.name: p.stat().st_mtime_ns for p in before.rglob("*.nii.gz")} == mtimes,
+              "2nd run: the copies in DELINEATION_BEFORE_FIX are not rewritten")
 
 
 if __name__ == "__main__":

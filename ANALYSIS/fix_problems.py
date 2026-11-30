@@ -12,6 +12,11 @@ One function per problem, all with the same signature:
               or 'not fixed (no_changes): missing 9' when no_changes=True
   no_changes  True: only flag, never touch the file. False: fix the file IN PLACE.
 
+Before a fix changes or deletes a file for the first time, the file is copied to
+DATA/DELINEATION_BEFORE_FIX/<scan>/<same name> (state written by build_clean_data.py). The copy is never
+overwritten by a rerun, so it always holds the state before ANY fix; build_clean_data.py empties the folder.
+The before / after page of the viewer (ANALYSIS/viewer/build_before_after.py) compares it with the clean file.
+
 run_problem() applies one problem to every delineation (or to some of them) and writes the two columns
 '<name>_flag' and '<name>_fix' into delineations.csv. The table is saved right after every file that a fix
 changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
@@ -34,7 +39,7 @@ extra_nuclei before nuclei so that labels outside 1-9 are matched instead of the
   incomplete         incomplete delineation                          -> not implemented yet
   far_points      6. points placed far from the nuclei by mistake    -> not implemented yet
   stopped_halfway 7. rater stopped halfway through the delineation   -> not implemented yet
-  missing_frames  8. missing frames (slices)                         -> not implemented yet
+  missing_frames  8. missing frames (slices)                         -> implemented: flag only (no fix defined)
   shifted_scan    9. shifted delineation / wrong scan                -> not implemented yet
 
 Usage:
@@ -49,6 +54,7 @@ import argparse
 import csv
 import gzip
 import os
+import shutil
 import sys
 from datetime import datetime
 from functools import cached_property
@@ -64,6 +70,7 @@ from helpers import get_labels, load
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "DATA" / "DELINEATION_CLEAN"
 TABLE = CLEAN / "delineations.csv"
+BEFORE_NAME = "DELINEATION_BEFORE_FIX"  # next to CLEAN: copy of every file before its first fix
 LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # every action that changed a file, appended run after run
 LOG_FIELDS = ["time", "problem", "index", "delineation", "fix"]
 
@@ -99,8 +106,26 @@ class Delineation:
                 & (self.table.session == self.row["session"]) & (self.table.index != self.index))
         return [d for d in (Delineation(self.table, i) for i in self.table.index[same]) if d.exists]
 
+    @property
+    def before_path(self):
+        """Where the file is copied before its first fix: DATA/DELINEATION_BEFORE_FIX/<scan>/<name>.nii.gz."""
+        return CLEAN.parent / BEFORE_NAME / self.path.relative_to(CLEAN)
+
+    def keep_original(self):
+        """Copies the file to before_path, unless a copy exists (an earlier fix already made it: it is the
+        state before any fix and must stay so)."""
+        dst = self.before_path
+        if dst.exists():
+            return
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".part")  # copied then renamed: never a half-written copy
+        shutil.copy2(self.path, tmp)
+        os.replace(tmp, dst)
+
     def save(self, data):
-        """Replaces the file IN PLACE with new voxels (same grid, header and data type)."""
+        """Replaces the file IN PLACE with new voxels (same grid, header and data type).
+        The file before its first fix is kept in DELINEATION_BEFORE_FIX (keep_original)."""
+        self.keep_original()
         img = self.image.__class__(np.asarray(data).astype(self.image.get_data_dtype()),
                                    self.image.affine, self.image.header)
         tmp = self.path.with_name(self.path.name + ".part")  # written then renamed: never half-written
@@ -110,7 +135,9 @@ class Delineation:
         self.__dict__.pop("data", None)
 
     def delete(self):
-        """Removes the file from DELINEATION_CLEAN (its row stays in delineations.csv)."""
+        """Removes the file from DELINEATION_CLEAN (its row stays in delineations.csv).
+        A copy is kept in DELINEATION_BEFORE_FIX (keep_original)."""
+        self.keep_original()
         self.path.unlink()
 
 
@@ -375,9 +402,50 @@ def stopped_halfway(d, no_changes=False):
     raise NotImplementedError
 
 
+AXIS_NAMES = "xyz"  # RAS grid: x = sagittal slices (left-right), y = coronal, z = axial
+MIN_PART_VOXELS = 20  # both parts around a gap must have at least this many voxels: a forgotten slice cuts a
+                      # nucleus in two real blocks; with any size, 138 of 385 files were flagged, half of the gaps
+                      # having <= 3 voxels on one side (specks next to the nucleus). With 20: 25 files
+
+
 def missing_frames(d, no_changes=False):
-    """8. Missing frames (slices)."""
-    raise NotImplementedError
+    """8. Missing frames (instructions: problem 6). The delineation is read as 2D slices along each of the 3 axes:
+    for each label and each side (left / right nucleus), a slice that is empty while slices before and after it
+    are drawn is a missing frame (runs of several empty slices are reported as one gap), if the parts before and
+    after the gap both have at least MIN_PART_VOXELS voxels (a nucleus cut in two, not a speck). Flag only: the
+    instructions define no fix, so no file is changed (no_changes does not matter). The fix column lists the spots,
+    in voxel coordinates of the volume: e.g. 'flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)'."""
+    data = d.data
+    if not data.any():
+        return False, ""
+    coords = np.argwhere(data)
+    lo, hi = coords.min(0), coords.max(0) + 1
+    crop = data[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+    cx = coords[:, 0].mean() - lo[0]  # left-right centre of the delineation (RAS: small x = left)
+    gaps = []
+    for label in sorted(get_labels(crop) or ()):
+        pieces, n = ndimage.label(crop == label, CONNECTIVITY)
+        centres = ndimage.center_of_mass(pieces > 0, pieces, range(1, n + 1))
+        # side of each piece = side of its centre (as in the viewer): a gap cutting a nucleus in two
+        # leaves both halves on the same side, while the left and right nuclei are never compared
+        for side, on_side in (("L", lambda c: c[0] < cx), ("R", lambda c: c[0] >= cx)):
+            ids = [i + 1 for i, c in enumerate(centres) if on_side(c)]
+            if not ids:
+                continue
+            mask = np.isin(pieces, ids)
+            for axis in range(3):
+                per_slice = mask.sum(axis=tuple(a for a in range(3) if a != axis))  # voxels in each slice
+                drawn = np.nonzero(per_slice)[0]
+                for i in np.nonzero(np.diff(drawn) > 1)[0]:
+                    before, after = per_slice[:drawn[i] + 1].sum(), per_slice[drawn[i + 1]:].sum()
+                    if min(before, after) < MIN_PART_VOXELS:
+                        continue  # a speck next to the nucleus, not a nucleus cut in two by a forgotten slice
+                    first, last = drawn[i] + 1 + lo[axis], drawn[i + 1] - 1 + lo[axis]
+                    where = f"{first}" if first == last else f"{first}-{last}"
+                    gaps.append(f"label {label} {side}: {AXIS_NAMES[axis]} {where}")
+    if not gaps:
+        return False, ""
+    return True, f"flag only: {len(gaps)} gap{'s' if len(gaps) > 1 else ''} ({'; '.join(gaps)})"
 
 
 def shifted_scan(d, no_changes=False):

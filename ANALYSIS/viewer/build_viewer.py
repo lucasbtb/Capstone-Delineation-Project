@@ -14,7 +14,8 @@ Keeps only the non-zero voxels inside the scan's common bounding box, and writes
   RESULTS/viewer/index.html          (copy of ANALYSIS/viewer/index.html)
   RESULTS/viewer/data/index.js       (list of scans)
   RESULTS/viewer/data/<SCAN>.js      (masks of the scan, base64-encoded)
-Also computes exploratory checks (help to detect problems not handled by fix_problems.py yet):
+Also builds the before / after page (build_before_after.py: RESULTS/viewer/before_after.html, what
+fix_problems.py changed) and the CSV reader (build_tables.py). Also computes exploratory checks (help to detect problems not handled by fix_problems.py yet):
   volume of each label per side (L/R), fragments (pieces separate from the main block),
   gaps between slices, voxels outside the displayed frame.
 Rerun this script after build_clean_data.py / fix_problems.py / staple.py.
@@ -44,6 +45,7 @@ sys.path.insert(0, str(HERE.parent))  # helpers.py and fix_problems.py are in AN
 from helpers import get_labels, load  # noqa: E402
 from fix_problems import PROBLEMS  # noqa: E402  (names and order of the problems)
 import build_tables  # noqa: E402  (same folder as this script)
+import build_before_after  # noqa: E402  (same folder as this script)
 
 ROOT = HERE.parents[1]
 OUT = ROOT / "RESULTS" / "viewer"
@@ -227,6 +229,7 @@ def main(only):
     data_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "index.html", OUT / "index.html")
     build_tables.main()  # CSV reader: RESULTS/viewer/tables.html
+    build_before_after.main()  # before / after fix_problems.py: RESULTS/viewer/before_after.html
 
     index_path = data_dir / "index.js"
     index = {}
