@@ -12,6 +12,11 @@ One function per problem, all with the same signature:
               or 'not fixed (no_changes): missing 9' when no_changes=True
   no_changes  True: only flag, never touch the file. False: fix the file IN PLACE.
 
+Before a fix changes or deletes a file for the first time, the file is copied to
+DATA/DELINEATION_BEFORE_FIX/<scan>/<same name> (state written by build_clean_data.py). The copy is never
+overwritten by a rerun, so it always holds the state before ANY fix; build_clean_data.py empties the folder.
+The before / after page of the viewer (ANALYSIS/viewer/build_before_after.py) compares it with the clean file.
+
 run_problem() applies one problem to every delineation (or to some of them) and writes the two columns
 '<name>_flag' and '<name>_fix' into delineations.csv. The table is saved right after every file that a fix
 changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
@@ -47,6 +52,7 @@ import argparse
 import csv
 import gzip
 import os
+import shutil
 import sys
 from datetime import datetime
 from functools import cached_property
@@ -62,6 +68,7 @@ from helpers import get_labels, load
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "DATA" / "DELINEATION_CLEAN"
 TABLE = CLEAN / "delineations.csv"
+BEFORE_NAME = "DELINEATION_BEFORE_FIX"  # next to CLEAN: copy of every file before its first fix
 LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # every action that changed a file, appended run after run
 LOG_FIELDS = ["time", "problem", "index", "delineation", "fix"]
 
@@ -97,8 +104,26 @@ class Delineation:
                 & (self.table.session == self.row["session"]) & (self.table.index != self.index))
         return [d for d in (Delineation(self.table, i) for i in self.table.index[same]) if d.exists]
 
+    @property
+    def before_path(self):
+        """Where the file is copied before its first fix: DATA/DELINEATION_BEFORE_FIX/<scan>/<name>.nii.gz."""
+        return CLEAN.parent / BEFORE_NAME / self.path.relative_to(CLEAN)
+
+    def keep_original(self):
+        """Copies the file to before_path, unless a copy exists (an earlier fix already made it: it is the
+        state before any fix and must stay so)."""
+        dst = self.before_path
+        if dst.exists():
+            return
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".part")  # copied then renamed: never a half-written copy
+        shutil.copy2(self.path, tmp)
+        os.replace(tmp, dst)
+
     def save(self, data):
-        """Replaces the file IN PLACE with new voxels (same grid, header and data type)."""
+        """Replaces the file IN PLACE with new voxels (same grid, header and data type).
+        The file before its first fix is kept in DELINEATION_BEFORE_FIX (keep_original)."""
+        self.keep_original()
         img = self.image.__class__(np.asarray(data).astype(self.image.get_data_dtype()),
                                    self.image.affine, self.image.header)
         tmp = self.path.with_name(self.path.name + ".part")  # written then renamed: never half-written
@@ -108,7 +133,9 @@ class Delineation:
         self.__dict__.pop("data", None)
 
     def delete(self):
-        """Removes the file from DELINEATION_CLEAN (its row stays in delineations.csv)."""
+        """Removes the file from DELINEATION_CLEAN (its row stays in delineations.csv).
+        A copy is kept in DELINEATION_BEFORE_FIX (keep_original)."""
+        self.keep_original()
         self.path.unlink()
 
 

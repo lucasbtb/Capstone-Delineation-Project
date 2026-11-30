@@ -9,6 +9,8 @@
    comment), then export the review as an Excel file to report them in the instructions
    and fix them afterwards in the cleaning (`build_clean_data.py`) or as a problem function (`fix_problems.py`).
 
+A second page, **Before / after** (link in the header), shows what `fix_problems.py` changed in each file: see § 9.
+
 Everything runs in the browser, without a server. No data is sent online.
 
 **Quick use**: choose a scan → click a delineation on the left → read its problems and alerts in
@@ -27,13 +29,17 @@ what was missed, comment → tick **Reviewed** → **Export review (.xlsx)** at 
 | `ANALYSIS/viewer/build_tables.py` | Copies every `RESULTS/**/*.csv` and `DATA/DELINEATION_CLEAN/*.csv` into `RESULTS/viewer/data/tables.js` (a few seconds; also run by `build_viewer.py`) |
 | `ANALYSIS/viewer/tables.html` → `RESULTS/viewer/tables.html` | CSV reader ("CSV tables" link in the viewer): one tab per CSV of the project; sort, search, filter per column. "+ Other CSV…" for any other file (e.g. an old `notes_viewer.csv`) |
 | `RESULTS/viewer/data/*.js` | Generated data, one file per scan (e.g. `C_001_1.js`; ignored by git) |
+| `ANALYSIS/viewer/build_before_after.py` | Compares `DATA/DELINEATION_BEFORE_FIX` with `DATA/DELINEATION_CLEAN` for the before / after page (~1 min 30 on Windows; also run by `build_viewer.py`) |
+| `ANALYSIS/viewer/before_after.html` → `RESULTS/viewer/before_after.html` | Before / after page (§ 9) |
+| `RESULTS/viewer/data/before_after/*.js` | Its data: `index.js` + one file per changed delineation (ignored by git) |
 | `requirements.txt` | Required Python packages |
 
 Inputs read (never modified):
 - `DATA/DELINEATION_CLEAN/` and its `delineations.csv` (`build_clean_data.py`, then `fix_problems.py`):
   every delineation of each scan, with its `<problem>_flag` / `<problem>_fix` columns.
   Rows whose file was deleted by `fix_problems.py` are **listed, red-flagged with the reason**, but cannot be drawn;
-- `DATA/STAPLE/<scan>_staple.nii.gz` (`staple.py`, optional): the reference of the scan, shown as an extra layer.
+- `DATA/STAPLE/<scan>_staple.nii.gz` (`staple.py`, optional): the reference of the scan, shown as an extra layer;
+- `DATA/DELINEATION_BEFORE_FIX/` (`fix_problems.py`, before / after page only): copy of each file before its first fix.
 
 The raw data (`DATA/DELINEATION_DATA/`) and `RESULTS/build_clean_data_report.csv` are **not** read any more:
 what the cleaning did is in the CSV reader (*CSV tables* link).
@@ -239,8 +245,8 @@ itself (no library, no network).
 - **Known wrong scans appear under the scan of their name**, hence the wrong one
   (e.g. 16i `SUBC002_ses2` = rater `16_2` of `C_002_2`, actually `SUBG002_ses2`). Visibly shifted compared with
   the other raters; Dice ≈ 0.1 with the STAPLE reference.
-- **Deleted delineations cannot be drawn**: `fix_problems.py` removed their file and `delineations.csv` does not keep
-  the path of the raw file it came from.
+- **Deleted delineations cannot be drawn here**: `fix_problems.py` removed their file. The before / after page (§ 9)
+  draws them from the copy `fix_problems.py` kept in `DATA/DELINEATION_BEFORE_FIX`.
 - **The STAPLE reference depends on the raters drawn**: it was computed by `staple.py` from the files that existed
   when it ran. Rerun `staple.py` (then `build_viewer.py`) after `fix_problems.py`.
 - **No background MRI**: only the masks are shown (MRIs not yet in `DATA/`).
@@ -262,3 +268,40 @@ itself (no library, no network).
 | Every problem "not run" | `fix_problems.py` not run since the last `build_clean_data.py` (which removes the problem columns) |
 | No STAPLE row | `staple.py` not run, or the scan has fewer than 3 raters |
 | "Nothing to draw" | Every delineation of that scan was deleted by `fix_problems.py` (e.g. `G_001_2`) |
+
+---
+
+## 9. Before / after page: checking what `fix_problems.py` changed
+
+`RESULTS/viewer/before_after.html` ("Before / after" link of the viewer). Built by `build_before_after.py`
+(alone, or at the end of `build_viewer.py`). Viewing only: no review, nothing exported.
+
+**Where "before" comes from.** Before a fix changes or deletes a file for the first time, `fix_problems.py` copies it to
+`DATA/DELINEATION_BEFORE_FIX/<scan>/<same name>`. The copy is never overwritten, so **before = the file written by
+`build_clean_data.py`**, and **after = the file in `DATA/DELINEATION_CLEAN` now** (empty if a fix deleted it): the page
+shows the result of all the fixes of the file together. `build_clean_data.py` empties the folder. Files no fix touched
+are not listed. To see a file of an older run: rerun `build_clean_data.py` then `fix_problems.py`.
+
+**Use**
+- Left: every changed delineation (scan, rater, voxels changed, problems that flagged it, ✗ *deleted*). Filter by problem
+  or search (scan, rater, file). **← / →** (buttons or keys): previous / next in the list. The URL ends with
+  `#<delineation>` (e.g. `before_after.html#C_027_1_4_1`), to share or reopen a case.
+- Top: before / after / raw file paths, and the fix texts of `delineations.csv`.
+- Slices: **Before + after** = two rows (before on top, after below) with a shared cursor; **Swap (Space)** = one row,
+  the Space key switches between before and after at the same place (the easiest way to see a small change).
+  Colours by label (`colors.md`). **Highlight changes**: a frame on each changed voxel, on both rows:
+  red = removed (label → background), green = added, white = relabelled (label → other label).
+  Display (fill / outlines), opacity, crosshair as in the viewer. Each view shows a **window around the cursor**
+  (120 / zoom voxels, 80 by default, fitted to the panel width), recentred when the cursor leaves it (go, Centre):
+  a stray point far from the thalamus does not shrink the drawing. The cursor starts on the largest change;
+  **Centre (C)** puts it back on the centre of the delineation.
+- *What changed*: transitions `before → after` with their voxel count (e.g. `L7 → L9 relabelled 601`,
+  `L8 → background removed 5`), and voxels per label before / after.
+- *Changed spots*: connected pieces of changed voxels (largest first, 200 at most), with **go** to put the cursor on each.
+- *Under the cursor*: label before and after at the hovered voxel.
+
+**Checks to make per problem**
+- `stray_points`: only small far pieces are red; no piece of a real nucleus removed (a red piece close to a nucleus,
+  or of 50+ voxels, is suspect).
+- `swapped_labels`: the whole nucleus is white (relabelled) and its colour after matches the other raters.
+- `nuclei` (deleted): "after" is empty; "before" shows why (missing, extra label, unfinished).

@@ -12,13 +12,16 @@ DATA/DELINEATION_DATA  (raw, from the Google Drive, never modified)
                                   └─► RESULTS/build_clean_data_report.csv
                                           │
             fix_problems.py  ── flags / fixes IN PLACE, adds <problem>_flag / <problem>_fix to delineations.csv
+                                          │  └─► DATA/DELINEATION_BEFORE_FIX (copy of each file before its 1st fix)
                                           │
             staple.py ◄───────────────────┤  ──► DATA/STAPLE              (reference delineations)
                                           │   └─► RESULTS/staple_report.md + staple_report_*.csv
                                           │
             viewer/build_viewer.py ◄──────┘  ──► RESULTS/viewer/index.html (visual comparison, clean data only:
                     ▲                             delineations.csv + problem columns + DATA/STAPLE)
-                    └──────────── DATA/STAPLE
+                    ├──────────── DATA/STAPLE
+                    └─ viewer/build_before_after.py ──► RESULTS/viewer/before_after.html (what fix_problems.py
+                                 changed: DATA/DELINEATION_BEFORE_FIX vs DATA/DELINEATION_CLEAN)
 
 delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of the pipeline)
 ```
@@ -31,7 +34,7 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `helpers.py` | Shared helpers: reading files whatever their format, reading names, Dice, reorientation |
 | `fix_problems.py` | Further problems: one function per problem, flags each delineation and fixes it in place (~3 min, mostly `stray_points`) |
 | `tests/test_rerun.py` | Checks on a synthetic scan (temporary folder, never `DATA/`) that a 2nd run of `fix_problems.py` changes nothing and keeps the fix history (~5 s) |
-| `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; plus a CSV reader (`docs/viewer.md`) |
+| `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; a **before / after page** showing what `fix_problems.py` changed in each file; a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
 
 Run order:
@@ -41,7 +44,7 @@ pip install -r requirements.txt                 # once
 python ANALYSIS/build_clean_data.py             # DATA/DELINEATION_CLEAN + delineations.csv, RESULTS/build_clean_data_report.csv
 python ANALYSIS/fix_problems.py                 # flag + fix the further problems (--no-changes: flag only)
 python ANALYSIS/staple.py                       # STAPLE references, 4 scans in parallel (--workers N, --resume)
-python ANALYSIS/viewer/build_viewer.py          # then open RESULTS/viewer/index.html
+python ANALYSIS/viewer/build_viewer.py          # then open RESULTS/viewer/index.html (also builds before_after.html)
 ```
 
 Every script rebuilds its outputs from scratch: rerun the later steps after changing an earlier one.
@@ -68,7 +71,7 @@ Every script rebuilds its outputs from scratch: rerun the later steps after chan
 | One folder per scan (C/G ID + session) | e.g. `C_001_1/` = subject C 001, session 1 (110 scans) |
 | Renamed `{G\|C}_<ID>_{1\|2}_<ratergroup>_<raterid>` | e.g. `C_001_1_3_2.nii.gz` = rater 2 of group 3 |
 | Raters with no delineation removed, the others renumbered | Empty rater folders removed (86); within each group the remaining raters are numbered 1, 2, 3… in their original letter order (Group 3 with 3a empty, 3b, 3d → `3_1`, `3_2`) |
-| Dataframe `index, filepath, scantype, delineationID, session, raterID` | `DATA/DELINEATION_CLEAN/delineations.csv` (408 rows) |
+| Dataframe `index, filepath, scantype, delineationID, session, raterID` | `DATA/DELINEATION_CLEAN/delineations.csv` (425 rows). Extra column, not in the instructions: `raw_filepath`, the raw file each clean file was made from (relative to the project root, e.g. `DATA/DELINEATION_DATA/Group 1/Rater 1a/SUBC001_ses1_Rater1a_manual_seg.nii.gz`) |
 | Unclear files are renamed | See problem 1 and `NAME_FIXES` |
 | Duplicates are handled | See problem 2 |
 
@@ -105,7 +108,7 @@ Works on `DATA/DELINEATION_CLEAN` and its `delineations.csv`.
 | One function per problem in `fix_problems.py` | 9 functions, one per listed problem, all `problem(d, no_changes=False) -> (flag, fix)` |
 | Iterates over all the delineations in `delineations.csv` | `run_problem(name, table)` calls the function on every row (skipping files already deleted by an earlier fix) |
 | Adds `<problem>_flag` and `<problem>_fix` columns | e.g. `nuclei_flag` (True / False) and `nuclei_fix` (standardised text: `deleted: missing 9`, or `not fixed (no_changes): missing 9`; empty if nothing to do) |
-| Unless `no_changes=True`, fixes the delineation IN PLACE | `d.save(voxels)` rewrites the file (same grid, header, type; written then renamed), `d.delete()` removes it |
+| Unless `no_changes=True`, fixes the delineation IN PLACE | `d.save(voxels)` rewrites the file (same grid, header, type; written then renamed), `d.delete()` removes it. Not in the instructions: before the **first** change or deletion of a file, both copy it to `DATA/DELINEATION_BEFORE_FIX/<scan>/<same name>` (`keep_original`). A copy is never overwritten (a rerun or a 2nd fix keeps the state of `build_clean_data.py`); `build_clean_data.py` empties the folder. Used by the viewer's before / after page to check the fixes |
 | Saving the CSV and the files at the same time | The table is saved right after every file a fix changes, and at the end of each problem |
 | All problem functions are idempotent | Running a problem twice gives the same result as once, files **and** table: the functions find nothing new on fixed files, and `run_problem` keeps what earlier runs recorded (`merge_history`, see "Things to worry about" 9). Test: `python ANALYSIS/tests/test_rerun.py`. New problems must keep this property, e.g. a fix must not apply again to an already fixed file |
 | Problem functions can call helpers | They use `helpers.py` (`load`, `get_labels`…); `d.peers()` gives the other raters of the same scan |
@@ -182,9 +185,15 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
    It already gives different results on different machines: on one local copy (2026-11-23) rater 15a's
    SUBG009_ses1 `.nii` / `.nii.gz` pair was not treated as a duplicate the same way, and `nuclei` then flagged
    **25** delineations instead of 23. Everyone should work from the same download, or the rule should not depend on dates.
-7. **The viewer cannot draw deleted delineations.** `fix_problems.py` deletes the file and `delineations.csv` does
-   not record which raw file each clean file came from, so the viewer lists them (red, with the reason) but cannot
-   show what was wrong. Keeping an `original_file` column in `delineations.csv` would allow it (instructions change).
+7. **Solved (2026-11-29): deleted delineations and fixes can now be checked by eye.** `fix_problems.py` keeps a copy
+   of each file before its first fix (`DATA/DELINEATION_BEFORE_FIX`) and `delineations.csv` has a `raw_filepath`
+   column. The main viewer still only lists deleted files; the **before / after page**
+   (`RESULTS/viewer/before_after.html`) draws them, and every other fixed file, before and after. Limits:
+   - it shows the result of **all** the fixes of a file together, not each fix on its own (a file fixed by
+     `swapped_labels` then `stray_points` shows both changes at once; the fix texts say which did what);
+   - the copy is the state of `build_clean_data.py`, not the raw file (`raw_filepath` is there for traceability only);
+   - `DATA/DELINEATION_BEFORE_FIX` holds ~200 extra files (one per fixed file) and is emptied by `build_clean_data.py`:
+     a later `fix_problems.py` without `build_clean_data.py` keeps the older copies, which is what is wanted.
 8. **Generated data must be rebuilt after a code change**, in order: `build_clean_data.py`, `fix_problems.py`,
    `staple.py`, `build_viewer.py`. Rerunning `build_clean_data.py` alone brings back the deleted files. The viewer's
    STAPLE layer is only as recent as the last `staple.py` run.
@@ -212,6 +221,9 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
 - Problems 3 / 6 and 4 / 7 overlap (stray points vs points far from the nuclei; incomplete vs stopped halfway):
   they could be merged, or their difference made explicit.
 - Problem 5 (swapped labels) should probably run before problem 1, so that relabelled masks are not deleted.
+- Make the before / after copies an instruction (they are an addition for now), e.g. in "Further problems":
+  "Before a fix changes or deletes a delineation, its file is copied to `DATA/DELINEATION_BEFORE_FIX`, so that every
+  fix can be checked before / after in the viewer." Same for the `raw_filepath` column of the dataframe.
 
 ## Decision history
 
@@ -274,3 +286,15 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   removed, only C_001_2 recomputed; a 2nd `--resume` computes nothing. A normal run (without `--resume`) already
   emptied `DATA/STAPLE`: the 36 old-name files in the real `DATA/STAPLE` only mean that `staple.py` was not rerun
   on the real data since the renaming.
+- 2026-11-29 — Before / after checks of the fixes (branch `before-after-viewer`): `fix_problems.py` copies each file
+  to `DATA/DELINEATION_BEFORE_FIX` before its first change or deletion (never overwritten, emptied by
+  `build_clean_data.py`); `build_clean_data.py` adds a `raw_filepath` column; new page
+  `RESULTS/viewer/before_after.html` (`viewer/build_before_after.py`, also run by `build_viewer.py`, ~1 min 30 on
+  Windows). Viewing only for now (no verdict / export). `tests/test_rerun.py` also checks the copies (3 made,
+  identical to the originals, not rewritten by a 2nd run). Real data rebuilt (`build_clean_data.py` then
+  `fix_problems.py`, ~10 min on Windows): **196 fixed files = 196 copies**, exactly the delineations of
+  `RESULTS/fix_problems_log.csv`; 24 of them deleted (one of them, `C_027_2_11_3`, an empty mask).
+- 2026-11-29 — Before / after page: the views showed the whole box around before + after, so one stray voxel far
+  from the thalamus (e.g. `C_001_1_1_2`, y = 212) made the drawing tiny. Each view now shows a window of 120 / zoom
+  voxels around the cursor (ITK-SNAP-like), fitted to the panel width and recentred when the cursor leaves it;
+  **Centre (C)** button: cursor on the left thalamus (as in `index.html`).
