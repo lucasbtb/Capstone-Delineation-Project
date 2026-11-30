@@ -17,12 +17,19 @@ run_problem() applies one problem to every delineation (or to some of them) and 
 changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
 are skipped (their columns keep the values that explain why they were deleted).
 
-Problems (PROBLEMS below, in the order of the instructions):
+History is never lost on a rerun (merge_history): a '<name>_fix' cell keeps every earlier action
+('fixed: ...', 'deleted: ...'), separated by ' | ', followed by the current status if the problem remains
+('not fixed (...): ...'); '<name>_flag' stays True once the problem was fixed. A rerun that finds nothing new
+leaves the table unchanged. Every action is also appended to RESULTS/fix_problems_log.csv
+(time, problem, index, delineation, fix); build_clean_data.py resets that log with DELINEATION_CLEAN.
+Check: python ANALYSIS/tests/test_rerun.py
+
+Problems (PROBLEMS below, in their run order; swapped_labels first so that relabelled files are not deleted):
+  swapped_labels  5. swapped labels                                  -> implemented: labels renumbered
   nuclei          1. more or fewer nuclei than 1-9                  -> implemented: the file is deleted
   lr_flip         2. left-right orientation                          -> not implemented yet
   stray_points    3. stray points                                    -> implemented: stray voxels set to 0
   incomplete      4. incomplete delineation                          -> not implemented yet
-  swapped_labels  5. swapped labels                                  -> not implemented yet
   far_points      6. points placed far from the nuclei by mistake    -> not implemented yet
   stopped_halfway 7. rater stopped halfway through the delineation   -> not implemented yet
   missing_frames  8. missing frames (slices)                         -> implemented: flag only (no fix defined)
@@ -37,9 +44,11 @@ Rerunning build_clean_data.py restores DELINEATION_CLEAN and removes these colum
 """
 
 import argparse
+import csv
 import gzip
 import os
 import sys
+from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
@@ -53,6 +62,8 @@ from helpers import get_labels, load
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "DATA" / "DELINEATION_CLEAN"
 TABLE = CLEAN / "delineations.csv"
+LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # every action that changed a file, appended run after run
+LOG_FIELDS = ["time", "problem", "index", "delineation", "fix"]
 
 
 # ================================================================ one delineation
@@ -178,9 +189,112 @@ def incomplete(d, no_changes=False):
     raise NotImplementedError
 
 
+MIN_RATERS = 3          # the consensus of "the others" needs at least 2 peers (3 raters in total)
+DICE_RELABEL = 0.5      # a single label is relabelled when its Dice with the consensus nucleus is above this
+FLAG_DICE = 0.2         # below this the delineation barely overlaps the consensus: not a label swap, not flagged
+CYCLE_MEAN_DICE = 0.5   # labels that trade places (7<->9, 7->8->9->7...) are judged TOGETHER: relabelled when
+CYCLE_MIN_DICE = 0.3    # their mean Dice is >= 0.5 and none is below 0.3
+
+
+def _dice(overlap, size_a, size_b):
+    return 2.0 * overlap / (size_a + size_b) if size_a + size_b else 0.0
+
+
+def _consensus(peer_arrays, shape):
+    """Majority vote of the peers over the nuclei 1-9: a voxel gets nucleus c when MORE than half of the
+    peers say c (so with 2 peers both must agree). Labels outside 1-9 vote for nothing."""
+    n = len(peer_arrays)
+    votes = np.zeros((len(EXPECTED_LABELS) + 1,) + shape, np.uint8)
+    for arr in peer_arrays:
+        for c in EXPECTED_LABELS:
+            votes[c] += (arr == c)
+    win = votes[1:] * 2 > n
+    return np.where(win.any(axis=0), win.argmax(axis=0) + 1, 0)
+
+
+def _cycles(moved):
+    """Groups of labels that trade places: following label -> its best nucleus comes back to the start."""
+    cycles, seen = [], set()
+    for start in moved:
+        path, cur = [], start
+        while cur in moved and cur not in path and cur not in seen:
+            path.append(cur)
+            cur = moved[cur][0]
+        if cur in path:
+            cycles.append(path[path.index(cur):])
+        seen.update(path)
+    return cycles
+
+
 def swapped_labels(d, no_changes=False):
-    """5. Swapped labels."""
-    raise NotImplementedError
+    """5. Swapped labels: each label of the delineation (also 10-13, 35...) is matched to the nucleus of the
+    consensus of the OTHER raters of the same scan (majority vote, without the delineation itself) that it
+    overlaps most. A label whose best match is not itself is relabelled when its Dice with that nucleus is
+    > 0.5 (and better than the identity's), or when it belongs to a group of labels that trade places and the
+    group as a whole is good (mean Dice >= 0.5, none below 0.3). Relabelling is simultaneous (real swaps work).
+    Otherwise it is only flagged; matches with a Dice < 0.2 are ignored (not a label problem: shifted scan...).
+    Scans with fewer than 3 raters are only flagged (check in the viewer).
+    Must run BEFORE `nuclei`, which would delete the delineation for its labels outside 1-9."""
+    data = d.data
+    if not data.any():
+        return False, ""
+    peers = [p for p in d.peers() if p.data.shape == data.shape]
+    if len(peers) + 1 < MIN_RATERS:
+        n = len(peers) + 1
+        return True, f"not fixed (only {n} rater{'s' if n != 1 else ''}, < {MIN_RATERS}): check manually in the viewer"
+
+    # work in the box around everything that is labelled (delineation + peers)
+    union = data != 0
+    for p in peers:
+        union |= p.data != 0
+    box = ndimage.find_objects(union.astype(np.int8))[0]
+    sub = data[box]
+    consensus = _consensus([p.data[box] for p in peers], sub.shape)
+    if not consensus.any():
+        return True, "not fixed (empty consensus of the other raters): check manually in the viewer"
+
+    cons_size = np.bincount(consensus.ravel(), minlength=len(EXPECTED_LABELS) + 1)
+    labels = [int(l) for l in np.unique(sub[sub != 0])]
+    best = {}  # label -> (best nucleus, its Dice, Dice of the identity)
+    for label in labels:
+        mask = sub == label
+        overlap = np.bincount(consensus[mask], minlength=len(EXPECTED_LABELS) + 1)
+        overlap[0] = 0  # background of the consensus is not a nucleus
+        if not overlap.any():
+            continue  # touches no consensus nucleus: nothing to match (extra labels are problem `nuclei`)
+        c = int(overlap.argmax())
+        identity = _dice(overlap[label], mask.sum(), cons_size[label]) if label in EXPECTED_LABELS else 0.0
+        best[label] = (c, _dice(overlap[c], mask.sum(), cons_size[c]), identity)
+
+    # best match is not the identity, and the overlap is big enough to be about labels (not about position)
+    moved = {l: v for l, v in best.items() if v[0] != l and v[1] >= FLAG_DICE}
+    if not moved:
+        return False, ""
+
+    relabel = {l: v[0] for l, v in moved.items() if v[1] > DICE_RELABEL and v[1] > v[2]}
+    for cycle in _cycles(moved):
+        dices = [moved[l][1] for l in cycle]
+        if len(cycle) > 1 and np.mean(dices) >= CYCLE_MEAN_DICE and min(dices) >= CYCLE_MIN_DICE:
+            relabel.update({l: moved[l][0] for l in cycle})
+
+    final = [relabel.get(l, l) for l in labels]
+    text = lambda items: ", ".join(f"{l}->{v[0]} (Dice {v[1]:.2f})" for l, v in items)
+    if relabel and len(set(final)) < len(final):  # two labels would end up with the same nucleus
+        return True, f"not fixed (relabelling would merge labels): {text(moved.items())}"
+    if not relabel:
+        return True, f"not fixed (Dice too low to relabel): {text(moved.items())}"
+
+    detail = text((l, moved[l]) for l in relabel)
+    left = {l: v for l, v in moved.items() if l not in relabel}
+    if left:
+        detail += f"; flagged only: {text(left.items())}"
+    if no_changes:
+        return True, f"not fixed (no_changes): {detail}"
+    fixed = data.copy()
+    for label, c in relabel.items():
+        fixed[data == label] = c  # compared with the ORIGINAL voxels: simultaneous, no label is relabelled twice
+    d.save(fixed)
+    return True, f"fixed: relabelled {detail}"
 
 
 def far_points(d, no_changes=False):
@@ -244,7 +358,9 @@ def shifted_scan(d, no_changes=False):
     raise NotImplementedError
 
 
-PROBLEMS = {f.__name__: f for f in (nuclei, lr_flip, stray_points, incomplete, swapped_labels,
+# Run order: swapped_labels FIRST (instructions: before problems 1-2), so that a delineation whose nuclei are
+# only numbered differently (e.g. 9 drawn as 35) is relabelled instead of being deleted by `nuclei`.
+PROBLEMS = {f.__name__: f for f in (swapped_labels, nuclei, lr_flip, stray_points, incomplete,
                                     far_points, stopped_halfway, missing_frames, shifted_scan)}
 
 
@@ -260,11 +376,46 @@ def save_table(table):
     os.replace(tmp, TABLE)
 
 
+ACTIONS = ("fixed", "deleted")  # fix texts that record a change of the file: never lost on a rerun
+SEP = " | "                     # separates the successive entries of a _fix cell
+
+
+def merge_history(previous, flag, fix):
+    """Combines what an earlier run recorded with the result of this run, so that a rerun never erases a fix.
+    previous: the current '<name>_fix' text ('' if none). Keeps every earlier action ('fixed: ...',
+    'deleted: ...'), adds this run's action if it made one, and adds this run's status otherwise
+    ('not fixed (...): ...'), which replaces the status of the previous run (a status describes the file now).
+    Returns (flag, fix): flag stays True once the problem was fixed, even if the file has nothing left to fix.
+    Idempotent: a rerun that finds nothing new returns exactly `previous`."""
+    actions = [s for s in str(previous).split(SEP) if s.startswith(ACTIONS)]
+    if fix.startswith(ACTIONS):
+        actions.append(fix)
+    elif fix:
+        return True, SEP.join(actions + [fix])
+    return bool(actions) or bool(flag), SEP.join(actions)
+
+
+def log_actions(rows):
+    """Appends the actions of a run to RESULTS/fix_problems_log.csv (never rewritten; reset by build_clean_data.py)."""
+    if not rows:
+        return
+    LOG.parent.mkdir(exist_ok=True)
+    new = not LOG.exists()
+    with open(LOG, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+        if new:
+            writer.writeheader()
+        writer.writerows(rows)
+
+
 def run_problem(name, table, indices=None, no_changes=False):
     """Applies problem `name` to the delineations `indices` (default: all) and fills
-    '<name>_flag' / '<name>_fix'. Returns (nb flagged, nb checked), or None if not implemented yet."""
+    '<name>_flag' / '<name>_fix', keeping what earlier runs recorded (merge_history). Every action that
+    changes a file is also appended to RESULTS/fix_problems_log.csv.
+    Returns (nb flagged, nb checked), or None if not implemented yet."""
     func, flag_col, fix_col = PROBLEMS[name], f"{name}_flag", f"{name}_fix"
     flagged = checked = 0
+    now = datetime.now().isoformat(timespec="seconds")
     for index in (table.index if indices is None else indices):
         d = Delineation(table, index)
         if not d.exists:
@@ -273,6 +424,10 @@ def run_problem(name, table, indices=None, no_changes=False):
             flag, fix = func(d, no_changes=no_changes)
         except NotImplementedError:
             return None
+        if fix.startswith(ACTIONS):
+            log_actions([{"time": now, "problem": name, "index": index, "delineation": d.name, "fix": fix}])
+        previous = table.loc[index, fix_col] if fix_col in table else ""
+        flag, fix = merge_history(previous, flag, fix)
         if flag_col not in table:
             table[flag_col] = pd.Series("", index=table.index, dtype=object)
             table[fix_col] = pd.Series("", index=table.index, dtype=object)
@@ -280,9 +435,10 @@ def run_problem(name, table, indices=None, no_changes=False):
             # read back from the CSV, a column with empty cells is typed 'str' (pandas 3) and refuses booleans
             table[flag_col] = table[flag_col].astype(object)
             table[fix_col] = table[fix_col].astype(object)
+        changed = fix != previous
         table.loc[index, flag_col], table.loc[index, fix_col] = bool(flag), fix
-        if flag and not no_changes:
-            save_table(table)  # the file has just changed: save the table now, so both stay in sync
+        if changed and not no_changes:
+            save_table(table)  # the file may have just changed: save the table now, so both stay in sync
         flagged += bool(flag)
         checked += 1
     if checked:

@@ -29,7 +29,8 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `staple.py` | STAPLE reference delineation per scan (~10 s) |
 | `explore_delineations.ipynb` | Notebook summarising `delineations.csv` with charts: delineations by type and session, raters per scan (STAPLE threshold), sessions per subject, per group / rater, problems flagged, what the cleaning did. Read-only |
 | `helpers.py` | Shared helpers: reading files whatever their format, reading names, Dice, reorientation |
-| `fix_problems.py` | Further problems: one function per problem, flags each delineation and fixes it in place (~4 min, mostly `stray_points`, ~1 min `missing_frames`) |
+| `fix_problems.py` | Further problems: one function per problem, flags each delineation and fixes it in place (~3 min, mostly `stray_points`) |
+| `tests/test_rerun.py` | Checks on a synthetic scan (temporary folder, never `DATA/`) that a 2nd run of `fix_problems.py` changes nothing and keeps the fix history (~5 s) |
 | `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; plus a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
 
@@ -77,7 +78,19 @@ was done (converted, reoriented, placed with the corrected name); `new_file` is 
 A delineation with no row was copied unchanged. The viewer no longer reads it (it only shows the clean data);
 it stays readable in the viewer's CSV reader.
 
-Current result: **408 delineations from 440 raw files, 110 scans, 67 subjects, 81 raters.**
+**Team delineations (group 99).** `build_clean_data.py` also reads `DATA/completed_personal_delineation/`
+(the team's own delineations, flat folder, never modified, ignored by git: each member gets it separately).
+Files are named `SUBC013_ses1_<firstname>_manual_seg.nii.gz`; they go through the same checks (type, MRI,
+grid, duplicates) and become raters of **group 99** with fixed numbers (`TEAM` in the code: eliott `99_1`,
+hector `99_2`, lucas `99_3`, pia `99_4`), so adding a file never renumbers anyone. They are treated like
+every other rater by `fix_problems.py`, `staple.py` and the viewer. A file without a known first name is not
+copied (reported); a missing folder means no team delineations. In the report, their `original_file` starts
+with `completed_personal_delineation/` (Drive files keep their path relative to `DELINEATION_DATA`).
+
+Current result: **425 delineations = 408 from 440 raw Drive files + 17 team files, 110 scans, 67 subjects,
+81 Drive raters + 4 team raters.** (The 408 Drive delineations are unchanged by the team addition: checked.)
+Of the 17 team files, 3 will be caught by `nuclei` / `swapped_labels`: `C_009_1_99_4` (labels 1–7, 9, 10:
+8 is probably drawn as 10), `C_016_1_99_1` (only labels 1–4: unfinished), `C_028_1_99_2` (8 missing).
 
 ---
 
@@ -94,7 +107,7 @@ Works on `DATA/DELINEATION_CLEAN` and its `delineations.csv`.
 | Adds `<problem>_flag` and `<problem>_fix` columns | e.g. `nuclei_flag` (True / False) and `nuclei_fix` (standardised text: `deleted: missing 9`, or `not fixed (no_changes): missing 9`; empty if nothing to do) |
 | Unless `no_changes=True`, fixes the delineation IN PLACE | `d.save(voxels)` rewrites the file (same grid, header, type; written then renamed), `d.delete()` removes it |
 | Saving the CSV and the files at the same time | The table is saved right after every file a fix changes, and at the end of each problem |
-| All problem functions are idempotent | Running a problem twice gives the same result as once: `nuclei` skips the files it already deleted and finds nothing new on the others (checked: 23 flagged, then 0). New problems must keep this property, e.g. a fix must not apply again to an already fixed file |
+| All problem functions are idempotent | Running a problem twice gives the same result as once, files **and** table: the functions find nothing new on fixed files, and `run_problem` keeps what earlier runs recorded (`merge_history`, see "Things to worry about" 9). Test: `python ANALYSIS/tests/test_rerun.py`. New problems must keep this property, e.g. a fix must not apply again to an already fixed file |
 | Problem functions can call helpers | They use `helpers.py` (`load`, `get_labels`…); `d.peers()` gives the other raters of the same scan |
 | A main function runs every other function | `main()` runs every problem; problems not implemented yet are reported and skipped |
 | Every function can run on a single delineation | `--delineation C_001_1_3_2` (name or index); in Python, `run_problem(name, table, [index])` or `problem(Delineation(table, index))` |
@@ -117,7 +130,7 @@ the problem columns: rerun `fix_problems.py` after it.
 | 2 | Check the left-right orientation | `lr_flip` | Not implemented. Header orientation is already handled by `build_clean_data.py`. A test that mirrored masks matching the other raters better was tried and removed: the only file it flagged (16i SUBC002_ses2) looks like a wrong scan |
 | 3 | Stray points | `stray_points` | **Done.** For each label, the connected pieces (26-connectivity) are found; the **2 largest** are the main structure (each nucleus is drawn in both hemispheres, so one piece per side). Any other piece farther than **5 mm** (`STRAY_MARGIN_MM`) from them is stray. Fix: the stray voxels are **set to 0**, the file is rewritten in place. Fix text: `fixed: 231 voxels removed (label 4: 3 pieces, 231 voxels)`. On the current data (after problem 1): **143 of 383 delineations**, 2,493 voxels removed in total (median 3 per file, max 822 on `C_003_2_16_2`, a probable wrong scan). Idempotent (checked: 143 flagged, then 0). ~2 min 40 s |
 | 4 | Incomplete delineation | `incomplete` | Not implemented. The viewer flags abnormal volumes (< 50 % or > 200 % of the median) |
-| 5 | Swapped labels | `swapped_labels` | Not implemented. Analysis so far: labels 1–6 are almost always right; mix-ups concern nuclei 7, 8, 9, and some raters used 10–13 or 35 for them (e.g. 3g: 12 → 9, 13 → 7; 5e: 35 → 9). Note: problem 1 currently deletes these files before problem 5 could relabel them |
+| 5 | Swapped labels | `swapped_labels` | **Done (Pia, 2026-11-25), runs first.** Each label (also 10–13, 35…) is matched to the nucleus of the majority vote of the other raters of the scan that it overlaps most; relabelled when the Dice is > 0.5 (or, for labels that trade places, mean ≥ 0.5 and none < 0.3), otherwise flagged; scans with < 3 raters only flagged. Mix-ups concern nuclei 7, 8, 9 almost only. Known weaknesses (per-label matching → refused merges, consensus from unfixed peers, order dependence, thresholds beyond the instructions), not improved yet |
 | 6 | Points placed far from the nuclei by mistake | `far_points` | Not implemented. Close to problem 3 |
 | 7 | Rater stopped halfway | `stopped_halfway` | Not implemented. Close to problem 4 |
 | 8 | Missing frames (instructions: problem 6) | `missing_frames` | **Done (flag only).** The delineation is read as 2D slices along each of the 3 axes (x = sagittal, y = coronal, z = axial). For each label and each side (left / right nucleus, side of a piece = side of its centre relative to the left-right centre of the delineation, as in the viewer), an empty slice with drawn slices before and after it is a missing frame, **if the parts before and after the gap both have at least 20 voxels** (`MIN_PART_VOXELS`: a nucleus cut in two by a forgotten slice, not a speck next to it); consecutive empty slices are reported as one gap. **No fix** (the instructions define none): no file is changed, whatever `no_changes`. Fix text lists the spots in voxel coordinates: `flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)`. On the current data, after problems 1 and 3 (simulated in memory, real data not modified): **25 of 385 delineations**, 37 gaps (1 slice: 30, 2 slices: 7; axis z: 29, y: 6, x: 2), almost all on label 3 and concentrated on a few raters (7_2: 12 gaps, 14_6: 10, 4_4: 5, 16_2: 4), consistent with a drawing habit. Without the 20-voxel minimum: 138 files, 283 gaps, half of them with ≤ 3 voxels on one side (rejected, see "Things to worry about" 12). Idempotent (flag only). ~0.2 s per file |
@@ -142,8 +155,10 @@ How it is made fast and safe: voxels with exactly the same votes are grouped and
 result, ~1 s for a 9-rater scan); scans run in parallel; each finished scan is saved immediately, and
 `--resume` continues after an interruption.
 
-Last test run (real data, in a scratch copy, after `fix_problems.py`): 78 scans; median mean Dice 1–9 of a rater
-vs the reference 0.77, whole-thalamus Dice 0.88; 14 masks with a mean Dice < 0.5; 3 scans did not converge.
+Last run (real data, 2026-11-29, after `fix_problems.py` with swapped_labels → nuclei → stray_points, team
+delineations included): 84 scans, 361 masks; median mean Dice 1–9 of a rater vs the reference 0.79 (was 0.77
+before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (was 14); 2 scans did not converge
+(was 3).
 
 ---
 
@@ -173,11 +188,14 @@ vs the reference 0.77, whole-thalamus Dice 0.88; 14 masks with a mean Dice < 0.5
 8. **Generated data must be rebuilt after a code change**, in order: `build_clean_data.py`, `fix_problems.py`,
    `staple.py`, `build_viewer.py`. Rerunning `build_clean_data.py` alone brings back the deleted files. The viewer's
    STAPLE layer is only as recent as the last `staple.py` run.
-9. **Rerunning a fixing problem erases the record of what it fixed.** On a second run, `stray_points` finds nothing
-   left and rewrites its columns as `False` / empty: the `fixed: … voxels removed` text of the first run is lost (and
-   `staple.py` then reports `stray_points: run, 0 flagged`). `nuclei` is not affected (it skips deleted files). To
-   keep the trace, run `fix_problems.py` once after `build_clean_data.py`, or keep the previous fix text when a
-   rerun finds nothing (not done: it would change what `_flag` means).
+9. **Fixed (2026-11-28): rerunning a fixing problem used to erase the record of what it fixed** (a second run of
+   `stray_points` / `swapped_labels` found nothing left and rewrote `False` / empty). Now `merge_history` keeps every
+   earlier action in the `_fix` cell (`fixed: …`, `deleted: …`, joined by ` | `), followed by the current status if
+   the problem remains (`not fixed (…): …`, replaced on each run). Consequence: `_flag` now means "the problem was
+   found, and fixed or still there", not "still there". Every action is also appended to
+   `RESULTS/fix_problems_log.csv` (time, problem, index, delineation, fix), reset by `build_clean_data.py`.
+   Checked by `python ANALYSIS/tests/test_rerun.py` (synthetic scan: 2nd run leaves the CSV, the files and the log
+   byte-identical) and on a full copy of the real data (see decision history).
 10. **Stray points: pieces 2–5 mm away are kept on purpose.** A 2 mm margin was tried first: it removed real parts of
    nuclei, e.g. pieces of 50–100 voxels 3 mm below the nucleus on both sides (C_001_2 rater 7_2, G_008_1 rater 14_6),
    i.e. a nucleus cut by 1–2 empty slices. These gaps are problem 8 (missing frames). Margins and their effect:
@@ -252,9 +270,27 @@ vs the reference 0.77, whole-thalamus Dice 0.88; 14 masks with a mean Dice < 0.5
 - 2026-11-25 — `run_problem` fix: with pandas 3, a `_flag` column read back from the CSV with empty cells (rows of
   deleted files) is typed `str` and refused booleans, so a second run of any problem after `nuclei` crashed. The
   columns are now converted to `object` before writing.
-- 2026-11-26 — Problem 6 of the instructions (missing frames, function `missing_frames`) implemented, flag only: per
-  label and side, empty slices between drawn slices along x, y and z; the fix column lists the spots. Gaps of any
-  length are flagged (instruction: one empty slice between two drawn ones; after problem 3, 84 % of gaps are 1 slice).
-- 2026-11-27 — `missing_frames`: a gap is flagged only if the parts before and after it both have ≥ 20 voxels
-  (`MIN_PART_VOXELS`). The first version flagged 138 files, mostly for specks of a few voxels next to a nucleus,
-  not forgotten slices; now 25 files / 37 gaps (1–2 slices, mostly axial, label 3, raters 7_2 and 14_6).
+- 2026-11-28 — Team delineations added: `build_clean_data.py` reads `DATA/completed_personal_delineation/` as
+  raters of group 99 (fixed numbers per first name), treated like the other raters. Not in the instructions yet
+  (text proposed to the user). `DATA/DELINEATION_CLEAN` must be rebuilt for them to appear (not done:
+  the rebuild resets the `fix_problems.py` columns).
+- 2026-11-28 — Fix history kept on reruns (`merge_history` + `RESULTS/fix_problems_log.csv`, `tests/test_rerun.py`).
+  Checked on a full copy of the real data (425 delineations incl. team, current order nuclei → stray → swapped):
+  1st run 28 deleted, 146 stray fixes, 38 relabelled (212 log rows); 2nd run: every action kept, no new log row,
+  no file rewritten. One status cell still changed: `C_048_2_14_1` swapped_labels went from
+  `not fixed (Dice too low…): 7->8 (0.43)` to empty, because a peer of that scan was relabelled after it in the
+  1st run. This is the order dependence of `swapped_labels` (consensus built from peers fixed earlier in the
+  same pass), not a history loss; to fix with the swapped_labels improvements (consensus from a snapshot).
+- 2026-11-29 — Run order: `swapped_labels` now runs FIRST (before `nuclei`), as the instructions say ("runs before
+  problems 1–2"): a file whose nuclei are only numbered differently (e.g. `C_032_1_5_4`, 9 drawn as 35) is relabelled
+  instead of deleted. Side effect to keep in mind: the consensus of the other raters now also includes the files
+  `nuclei` deletes afterwards (empty or very incomplete masks); they vote "background" and can only weaken it.
+  Effect on a full copy (425 delineations, rebuilt from raw): 46 relabelled, **24 deleted instead of 28**; saved:
+  `C_009_1_99_4` (10 → 8), `C_029_2_11_1`, `C_032_1_5_4` (35 → 9), `C_047_2_14_2`.
+- 2026-11-29 — `staple.py --resume` no longer keeps stale references: a scan is kept only if its reference exists,
+  was computed from the same raters as now and is newer than each of their files; every other file of `DATA/STAPLE`
+  is removed (old names like `SUBC001_ses02_staple.nii.gz`, scans no longer eligible, outdated references, interrupted
+  writes). Checked on a full copy: planted old-name + `.part` files and a touched delineation of C_001_2 → 3 files
+  removed, only C_001_2 recomputed; a 2nd `--resume` computes nothing. A normal run (without `--resume`) already
+  emptied `DATA/STAPLE`: the 36 old-name files in the real `DATA/STAPLE` only mean that `staple.py` was not rerun
+  on the real data since the renaming.

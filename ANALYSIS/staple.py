@@ -18,6 +18,8 @@ Identical result, but a few thousand "patterns" instead of ~400,000 voxels.
 
 Scans are processed in parallel (--workers). Each finished scan is saved immediately
 (reference + CSV rows): if the script is interrupted, --resume continues where it stopped.
+--resume keeps a scan only if its reference is up to date (same raters as now, newer than each of their
+files); every other file of DATA/STAPLE is removed (old names, scans no longer eligible, outdated references).
 
 Outputs:
   DATA/STAPLE/<SCAN>_staple.nii.gz   reference (labels 0-9), grid of the scan's first mask
@@ -325,6 +327,16 @@ def report(raters, scans, n_skipped, problems):
     return "\n".join(L)
 
 
+def up_to_date(scan_row, entries):
+    """--resume: a scan is kept only if its reference exists, was computed from the same raters as now
+    (none added or deleted by fix_problems.py since) and is newer than every one of their files
+    (none changed since, e.g. relabelled or cleaned). Otherwise it is recomputed."""
+    ref = OUT_DATA / f"{scan_row['scan']}_staple.nii.gz"
+    return (ref.exists()
+            and str(scan_row["raters"]) == " ".join(e["rater"] for e in entries)
+            and ref.stat().st_mtime >= max(e["path"].stat().st_mtime for e in entries))
+
+
 # ================================================================ main program
 def main():
     parser = argparse.ArgumentParser(description=f"STAPLE references for each scan with >= {MIN_RATERS} raters.")
@@ -343,14 +355,18 @@ def main():
 
     rater_rows, scan_rows = [], []
     if args.resume:
-        # a scan counts as done if it has its row in staple_report_scans.csv AND its reference on disk
-        scan_rows = [r for r in read_csv(SCANS_CSV) if r["scan"] in eligible
-                     and (OUT_DATA / f"{r['scan']}_staple.nii.gz").exists()]
+        scan_rows = [r for r in read_csv(SCANS_CSV) if r["scan"] in eligible and up_to_date(r, by_scan[r["scan"]])]
         done = {r["scan"] for r in scan_rows}
         rater_rows = [r for r in read_csv(RATERS_CSV) if r["scan"] in done]
         OUT_DATA.mkdir(parents=True, exist_ok=True)
-        for part in OUT_DATA.glob("*.part.nii.gz"):  # leftovers of an interrupted write
-            part.unlink()
+        assert OUT_DATA.name == "STAPLE" and OUT_DATA.parent.name == "DATA"
+        # every other file is stale: scans no longer eligible, old names, outdated references, interrupted writes
+        stale = [p for p in OUT_DATA.iterdir() if p.name not in {f"{s}_staple.nii.gz" for s in done}]
+        for p in stale:
+            p.unlink() if p.is_file() else shutil.rmtree(p)
+        if stale:
+            print(f"--resume: {len(stale)} stale files removed from {OUT_DATA.relative_to(ROOT)}/ "
+                  f"(e.g. {stale[0].name})")
     else:
         if OUT_DATA.exists():
             assert OUT_DATA.name == "STAPLE" and OUT_DATA.parent.name == "DATA"
