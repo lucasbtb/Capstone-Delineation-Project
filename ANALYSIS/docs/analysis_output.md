@@ -136,7 +136,7 @@ the problem columns: rerun `fix_problems.py` after it.
 | 5 | Swapped labels | `swapped_labels` | **Done (Pia, 2026-11-25), runs first.** Each label (also 10–13, 35…) is matched to the nucleus of the majority vote of the other raters of the scan that it overlaps most; relabelled when the Dice is > 0.5 (or, for labels that trade places, mean ≥ 0.5 and none < 0.3), otherwise flagged; scans with < 3 raters only flagged. Mix-ups concern nuclei 7, 8, 9 almost only. Known weaknesses (per-label matching → refused merges, consensus from unfixed peers, order dependence, thresholds beyond the instructions), not improved yet |
 | 6 | Points placed far from the nuclei by mistake | `far_points` | Not implemented. Close to problem 3 |
 | 7 | Rater stopped halfway | `stopped_halfway` | Not implemented. Close to problem 4 |
-| 8 | Missing frames | `missing_frames` | Not implemented. The viewer flags gaps between slices |
+| 8 | Missing frames (instructions: problem 6) | `missing_frames` | **Done (flag only).** The delineation is read as 2D slices along each of the 3 axes (x = sagittal, y = coronal, z = axial). For each label and each side (left / right nucleus, side of a piece = side of its centre relative to the left-right centre of the delineation, as in the viewer), an empty slice with drawn slices before and after it is a missing frame, **if the parts before and after the gap both have at least 20 voxels** (`MIN_PART_VOXELS`: a nucleus cut in two by a forgotten slice, not a speck next to it); consecutive empty slices are reported as one gap. **No fix** (the instructions define none): no file is changed, whatever `no_changes`. Fix text lists the spots in voxel coordinates: `flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)`. On the current data, after problems 1 and 3 (simulated in memory, real data not modified): **25 of 385 delineations**, 37 gaps (1 slice: 30, 2 slices: 7; axis z: 29, y: 6, x: 2), almost all on label 3 and concentrated on a few raters (7_2: 12 gaps, 14_6: 10, 4_4: 5, 16_2: 4), consistent with a drawing habit. Without the 20-voxel minimum: 138 files, 283 gaps, half of them with ≤ 3 voxels on one side (rejected, see "Things to worry about" 12). Idempotent (flag only). ~0.2 s per file |
 | 9 | Shifted delineation / wrong scan | `shifted_scan` | Not implemented. Known suspects: 16i SUBC002–004_ses2 (look like SUBG002–004_ses2), headers with a different origin (6j, 9b, 10j, 7c) |
 
 The detection parameters of the old instructions (distance to the main block, piece size, number of pieces; centre vs median, mean Dice) are not used yet, except the distance (5 mm margin of `stray_points`).
@@ -211,6 +211,19 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
    2 mm → 246 files / 4,688 voxels, 3 mm → 175 / 3,107, 5 mm → 152 / 2,621, 7 mm → 144 / 2,536 (before problem 1).
    Beyond 5 mm the removed pieces are 7–70 mm away and mostly 1–2 voxels. A nucleus drawn on one side only would keep
    its 2nd largest piece even if it is stray (rule "2 largest pieces", chosen over a minimum size).
+12. **`missing_frames`: the 20-voxel minimum is what makes it mean "forgotten slice".** The first version flagged any
+   empty slice between drawn parts: 138 of 385 files. Most were specks of 1–3 voxels lying 1–2 slices beyond the edge
+   of a nucleus (inside the 5 mm margin of `stray_points`, so not removed by it). Smaller part around the gap ≥ 1 voxel:
+   138 files, ≥ 5: 70, ≥ 10: 42, **≥ 20: 25** (chosen), ≥ 50: 19, ≥ 100: 6. A forgotten slice at the very tip of a
+   nucleus (fewer than 20 voxels beyond it) is not flagged; those specks are neither flagged here nor removed by
+   problem 3.
+13. **`missing_frames` depends a little on `stray_points` having run first.** Run on data where problem 3 was not fixed
+   (alone, or with `--no-changes`), it flags 43 files instead of 25 (stray blocks of ≥ 20 voxels count as a part). In
+   `main()` `stray_points` runs first. It only flags: the gaps stay in the data and in STAPLE (no fix in the instructions).
+14. **A gap is counted per label and side, along an axis.** A slice is "empty" only if the whole nucleus (one side) has
+   no voxel in it, so a hole inside a slice or a nucleus partly missing from one slice is not detected. A piece whose
+   centre is on the wrong side of the left-right centre (very asymmetric masks) would be compared with the other
+   nucleus and could hide or create a gap along x.
 11. **Old files left in `RESULTS/`**: `01_inventory.csv`, `02_easy_clean.csv` (from deleted scripts, with local changes)
    and `02_new_delineations.csv`, `02_new_subjects.csv` (from the old `02_new_clean.py`). Nothing reads them; they
    could not be deleted automatically and are left for you to remove.
@@ -221,6 +234,13 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
 - Problems 3 / 6 and 4 / 7 overlap (stray points vs points far from the nuclei; incomplete vs stopped halfway):
   they could be merged, or their difference made explicit.
 - Problem 5 (swapped labels) should probably run before problem 1, so that relabelled masks are not deleted.
+- The numbering of the problems differs between the instructions (4 swapped labels, 5 colours, 6 missing frame, then
+  unnumbered items) and `fix_problems.py` (8 functions in the old order: `missing_frames` is 8, `swapped_labels` 5,
+  `lr_flip` 2, `incomplete` 4…). The code was not renumbered (not requested); the instructions could number every
+  problem and the code follow them.
+- Problem 6 text: define whether gaps should be fixed (filled from the neighbouring slices?) or only flagged, and
+  whether a longer run of empty slices counts (implemented: any length, reported with its length), and the minimum
+  size of the parts around a gap (implemented: 20 voxels, `MIN_PART_VOXELS`).
 - Make the before / after copies an instruction (they are an addition for now), e.g. in "Further problems":
   "Before a fix changes or deletes a delineation, its file is copied to `DATA/DELINEATION_BEFORE_FIX`, so that every
   fix can be checked before / after in the viewer." Same for the `raw_filepath` column of the dataframe.
