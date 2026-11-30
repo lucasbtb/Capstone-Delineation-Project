@@ -25,7 +25,7 @@ Problems (PROBLEMS below, in the order of the instructions):
   swapped_labels  5. swapped labels                                  -> not implemented yet
   far_points      6. points placed far from the nuclei by mistake    -> not implemented yet
   stopped_halfway 7. rater stopped halfway through the delineation   -> not implemented yet
-  missing_frames  8. missing frames (slices)                         -> not implemented yet
+  missing_frames  8. missing frames (slices)                         -> implemented: flag only (no fix defined)
   shifted_scan    9. shifted delineation / wrong scan                -> not implemented yet
 
 Usage:
@@ -193,9 +193,50 @@ def stopped_halfway(d, no_changes=False):
     raise NotImplementedError
 
 
+AXIS_NAMES = "xyz"  # RAS grid: x = sagittal slices (left-right), y = coronal, z = axial
+MIN_PART_VOXELS = 20  # both parts around a gap must have at least this many voxels: a forgotten slice cuts a
+                      # nucleus in two real blocks; with any size, 138 of 385 files were flagged, half of the gaps
+                      # having <= 3 voxels on one side (specks next to the nucleus). With 20: 25 files
+
+
 def missing_frames(d, no_changes=False):
-    """8. Missing frames (slices)."""
-    raise NotImplementedError
+    """8. Missing frames (instructions: problem 6). The delineation is read as 2D slices along each of the 3 axes:
+    for each label and each side (left / right nucleus), a slice that is empty while slices before and after it
+    are drawn is a missing frame (runs of several empty slices are reported as one gap), if the parts before and
+    after the gap both have at least MIN_PART_VOXELS voxels (a nucleus cut in two, not a speck). Flag only: the
+    instructions define no fix, so no file is changed (no_changes does not matter). The fix column lists the spots,
+    in voxel coordinates of the volume: e.g. 'flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)'."""
+    data = d.data
+    if not data.any():
+        return False, ""
+    coords = np.argwhere(data)
+    lo, hi = coords.min(0), coords.max(0) + 1
+    crop = data[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+    cx = coords[:, 0].mean() - lo[0]  # left-right centre of the delineation (RAS: small x = left)
+    gaps = []
+    for label in sorted(get_labels(crop) or ()):
+        pieces, n = ndimage.label(crop == label, CONNECTIVITY)
+        centres = ndimage.center_of_mass(pieces > 0, pieces, range(1, n + 1))
+        # side of each piece = side of its centre (as in the viewer): a gap cutting a nucleus in two
+        # leaves both halves on the same side, while the left and right nuclei are never compared
+        for side, on_side in (("L", lambda c: c[0] < cx), ("R", lambda c: c[0] >= cx)):
+            ids = [i + 1 for i, c in enumerate(centres) if on_side(c)]
+            if not ids:
+                continue
+            mask = np.isin(pieces, ids)
+            for axis in range(3):
+                per_slice = mask.sum(axis=tuple(a for a in range(3) if a != axis))  # voxels in each slice
+                drawn = np.nonzero(per_slice)[0]
+                for i in np.nonzero(np.diff(drawn) > 1)[0]:
+                    before, after = per_slice[:drawn[i] + 1].sum(), per_slice[drawn[i + 1]:].sum()
+                    if min(before, after) < MIN_PART_VOXELS:
+                        continue  # a speck next to the nucleus, not a nucleus cut in two by a forgotten slice
+                    first, last = drawn[i] + 1 + lo[axis], drawn[i + 1] - 1 + lo[axis]
+                    where = f"{first}" if first == last else f"{first}-{last}"
+                    gaps.append(f"label {label} {side}: {AXIS_NAMES[axis]} {where}")
+    if not gaps:
+        return False, ""
+    return True, f"flag only: {len(gaps)} gap{'s' if len(gaps) > 1 else ''} ({'; '.join(gaps)})"
 
 
 def shifted_scan(d, no_changes=False):
