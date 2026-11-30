@@ -17,7 +17,15 @@ run_problem() applies one problem to every delineation (or to some of them) and 
 changes (and at the end of each problem), so the files and the table never get out of sync. Delineations whose file was deleted by an earlier fix
 are skipped (their columns keep the values that explain why they were deleted).
 
-Problems (PROBLEMS below, in run order):
+History is never lost on a rerun (merge_history): a '<name>_fix' cell keeps every earlier action
+('fixed: ...', 'deleted: ...'), separated by ' | ', followed by the current status if the problem remains
+('not fixed (...): ...'); '<name>_flag' stays True once the problem was fixed. A rerun that finds nothing new
+leaves the table unchanged. Every action is also appended to RESULTS/fix_problems_log.csv
+(time, problem, index, delineation, fix); build_clean_data.py resets that log with DELINEATION_CLEAN.
+Check: python ANALYSIS/tests/test_rerun.py
+
+Problems (PROBLEMS below, in their run order; swapped_labels first so that relabelled files are not deleted,
+extra_nuclei before nuclei so that labels outside 1-9 are matched instead of the file being deleted):
   swapped_labels  4. swapped labels                                  -> implemented: labels renumbered
   extra_nuclei    1. more than 9 nuclei                              -> implemented: best 9 kept, the rest set to 0
   nuclei          2. fewer than 9 nuclei (or empty mask)             -> implemented: the file is deleted
@@ -38,9 +46,11 @@ Rerunning build_clean_data.py restores DELINEATION_CLEAN and removes these colum
 """
 
 import argparse
+import csv
 import gzip
 import os
 import sys
+from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
@@ -54,6 +64,8 @@ from helpers import get_labels, load
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "DATA" / "DELINEATION_CLEAN"
 TABLE = CLEAN / "delineations.csv"
+LOG = ROOT / "RESULTS" / "fix_problems_log.csv"  # every action that changed a file, appended run after run
+LOG_FIELDS = ["time", "problem", "index", "delineation", "fix"]
 
 
 # ================================================================ one delineation
@@ -373,8 +385,9 @@ def shifted_scan(d, no_changes=False):
     raise NotImplementedError
 
 
-# Run order: swapped_labels before extra_nuclei and nuclei (instructions, solution 4), and extra_nuclei
-# before nuclei, so that labels outside 1-9 are relabelled instead of the file being deleted.
+# Run order: swapped_labels FIRST (instructions: before problems 1-2), so that a delineation whose nuclei are
+# only numbered differently (e.g. 9 drawn as 35) is relabelled instead of being deleted by `nuclei`; then
+# extra_nuclei before nuclei, so that labels outside 1-9 are matched instead of the file being deleted.
 PROBLEMS = {f.__name__: f for f in (swapped_labels, extra_nuclei, nuclei, lr_flip, stray_points, incomplete,
                                     far_points, stopped_halfway, missing_frames, shifted_scan)}
 
@@ -391,11 +404,46 @@ def save_table(table):
     os.replace(tmp, TABLE)
 
 
+ACTIONS = ("fixed", "deleted")  # fix texts that record a change of the file: never lost on a rerun
+SEP = " | "                     # separates the successive entries of a _fix cell
+
+
+def merge_history(previous, flag, fix):
+    """Combines what an earlier run recorded with the result of this run, so that a rerun never erases a fix.
+    previous: the current '<name>_fix' text ('' if none). Keeps every earlier action ('fixed: ...',
+    'deleted: ...'), adds this run's action if it made one, and adds this run's status otherwise
+    ('not fixed (...): ...'), which replaces the status of the previous run (a status describes the file now).
+    Returns (flag, fix): flag stays True once the problem was fixed, even if the file has nothing left to fix.
+    Idempotent: a rerun that finds nothing new returns exactly `previous`."""
+    actions = [s for s in str(previous).split(SEP) if s.startswith(ACTIONS)]
+    if fix.startswith(ACTIONS):
+        actions.append(fix)
+    elif fix:
+        return True, SEP.join(actions + [fix])
+    return bool(actions) or bool(flag), SEP.join(actions)
+
+
+def log_actions(rows):
+    """Appends the actions of a run to RESULTS/fix_problems_log.csv (never rewritten; reset by build_clean_data.py)."""
+    if not rows:
+        return
+    LOG.parent.mkdir(exist_ok=True)
+    new = not LOG.exists()
+    with open(LOG, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+        if new:
+            writer.writeheader()
+        writer.writerows(rows)
+
+
 def run_problem(name, table, indices=None, no_changes=False):
     """Applies problem `name` to the delineations `indices` (default: all) and fills
-    '<name>_flag' / '<name>_fix'. Returns (nb flagged, nb checked), or None if not implemented yet."""
+    '<name>_flag' / '<name>_fix', keeping what earlier runs recorded (merge_history). Every action that
+    changes a file is also appended to RESULTS/fix_problems_log.csv.
+    Returns (nb flagged, nb checked), or None if not implemented yet."""
     func, flag_col, fix_col = PROBLEMS[name], f"{name}_flag", f"{name}_fix"
     flagged = checked = 0
+    now = datetime.now().isoformat(timespec="seconds")
     for index in (table.index if indices is None else indices):
         d = Delineation(table, index)
         if not d.exists:
@@ -404,6 +452,10 @@ def run_problem(name, table, indices=None, no_changes=False):
             flag, fix = func(d, no_changes=no_changes)
         except NotImplementedError:
             return None
+        if fix.startswith(ACTIONS):
+            log_actions([{"time": now, "problem": name, "index": index, "delineation": d.name, "fix": fix}])
+        previous = table.loc[index, fix_col] if fix_col in table else ""
+        flag, fix = merge_history(previous, flag, fix)
         if flag_col not in table:
             table[flag_col] = pd.Series("", index=table.index, dtype=object)
             table[fix_col] = pd.Series("", index=table.index, dtype=object)
@@ -411,9 +463,10 @@ def run_problem(name, table, indices=None, no_changes=False):
             # read back from the CSV, a column with empty cells is typed 'str' (pandas 3) and refuses booleans
             table[flag_col] = table[flag_col].astype(object)
             table[fix_col] = table[fix_col].astype(object)
+        changed = fix != previous
         table.loc[index, flag_col], table.loc[index, fix_col] = bool(flag), fix
-        if flag and not no_changes:
-            save_table(table)  # the file has just changed: save the table now, so both stay in sync
+        if changed and not no_changes:
+            save_table(table)  # the file may have just changed: save the table now, so both stay in sync
         flagged += bool(flag)
         checked += 1
     if checked:

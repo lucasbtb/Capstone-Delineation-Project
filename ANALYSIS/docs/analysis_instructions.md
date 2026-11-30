@@ -5,7 +5,8 @@ Here, we start with raw data with many different issues, and we make it slowly b
 
 General rules  
 - DATA/DELINEATION_DATA (raw data) is never modified.
-- The viewer shows the delineations as they really are and never alters the data before showing it.
+- The viewer shows the files as they are on disk and never alters them. It may also show the original version of a fixed file, labelled as such.
+- A delineation is deleted only when no fix can make it usable
 
 
 # Initial problems and `build_clean_data.py`
@@ -19,7 +20,7 @@ To even be able to start considering further problems, we need a good base to st
 -  wrong file extension: the file is not a real .nii.gz
 -  duplicate files : same rater, same scan
 -  files are scans, not delineations
--  checks for the right orientation = RAS
+-  The file is not stored in RAS orientation, or not on the expected 192×224×224 grid at 1 mm.
 
 ## Solution
 
@@ -32,11 +33,13 @@ We make a dataframe which has the following columns:
 index, filepath, scantype(G or C), delineationID, session number, raterID
 
 How each problem is fixed :
-- Naming: the name is corrected if all the information is in the old name (or known from the team: NAME_FIXES). 
+- Naming: the name is corrected if all the information is in the old name (or known from the team: NAME_FIXES) 
 - Extension: converted to .nii.gz if the content is a readable NIfTI. Otherwise not copied.
-- Duplicates: if two files are identical voxel by voxel, only one is kept.
+- Duplicates: if two files are identical voxel by voxel, only one is kept, we fo prefer the most complete one.
 - Scans instead of delineations: not copied.
 - If the file is not RAS, it rearranges the voxels into RAS order. The delineation itself is unchanged, only the storage order changes.
+
+The build_clean_data.py file also takes the team's own delineations in DATA/completed_personal_delineation (flat folder, files named SUBJECTID_SESSION_<firstname>_manual_seg.nii.gz). They go through the same checks and are placed in DELINEATION_CLEAN like the others, as raters of a separate group 99 (one rater per first name, numbered in alphabetical order). This folder is never modified.
 
 Report: RESULTS/build_clean_data_report.csv explains clearly what happened to each raw file:
 kept or not copied, which problem, what was done (name corrected, old extension, converted...), and the new file it became.
@@ -45,7 +48,7 @@ kept or not copied, which problem, what was done (name corrected, old extension,
 
 # Further problems and fix_problems.py
 
-Now we work with the data in DATA/DELINEATIONS_CLEAN
+Now we work with the data in DATA/DELINEATION_CLEAN
 
 ## Problems 
 
@@ -53,23 +56,21 @@ Now we work with the data in DATA/DELINEATIONS_CLEAN
 2. Delineation has less than 9 nuclei
 3. Stray points: small pieces separated from the nuclei
 4. Swapped labels: the label numbers do not match the nuclei / colours of DOCUMENTATION/given_documents/colors.md
-5. Les couleurs associées a chaque label ne correspondent pas au couleur de DCOUMENTATION/given_documents/colors.md
-1. Incomplete delineation (missing frame)
-1. The rater placed points very far from the nuclei by mistake
-1. The rater stopped halfway through the delineation
-1. Shifted delineation / wrong scan
+6. Incomplete delineation (missing frame)
+7. The rater stopped halfway through the delineation
+8. Shifted delineation / wrong scan
 
 ## Solutions
 
 For each of these problems, we define a function in fix_problems.py that iterates over all the delineations in delineations.csv (that should be all of them). It adds two columns in delineation.csv  with the problem name (shortened) like 'problem_name_flag' and the other like 'problem_name_fix'. It checks to see if that problem exists in that delineation. If it does, it flags it in the dataframe (True).  If it doesn't it does not flag it (False). Unless the argument no_changes=True, the function also fixes IN PLACE the issue with that delineation. It writes a string summarising its changes in the second column (standardised accross an issue). Saving the .csv and updating the files should be done at the same time to avoid out of syncness.
 
-All the problem funcions can call helpers. All the problems functions should be idempotent
+All the problem funcions can call helpers. All the problems functions should be idempotent = A second run changes neither the files nor delineations.csv
 A main function exists in fix_problems.py that runs every other function.
 Furthermore, all functions should be able to be ran also on a single delineation.
 
 1) If a delineation contains more than 9 nuclei, flag it for review. Then keep only the 9 nuclei that best match the nuclei in the other delineations, and discard the rest. Do this one at a time: find the nucleus with the strongest match to a nucleus in the other delineations, assign it that nucleus's label, and remove both from consideration. Then repeat with the next-best match, and continue until all 9 labels have been assigned.
 
-2) If less than 9 nuclei dont save the delineation
+2) If less than 9 nuclei delete the delineation
 
 3) For each delineation if there exist a pixel that is not adjacent in 3D (with some margin) to the main structure of the nuclei, delete the stray points
 
