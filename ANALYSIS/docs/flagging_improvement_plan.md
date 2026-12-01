@@ -189,6 +189,19 @@ rule "deleted only when no fix can make it usable", and `far_points` (not a prob
 | Results kept | `RESULTS/flag_benchmark/` (CSV + short markdown report per run + diagnostic images), versioned |
 | Git | Branch `flagging-improvements` from `main`, one commit per step, no push without asking |
 
+**Answers of the reviewer to the step 2 disagreements (2026-11-30):**
+
+| Topic | Decision |
+|---|---|
+| Missing frames | Rule on **any axis** ("we want generalisation"), best threshold: smaller part **≥ 3 voxels** (27/29 confirmed caught, 10/22 rejected flagged; the only any-axis threshold reaching the 90 % target). Flag only |
+| Swaps seen as abnormal volumes | The 6 volume-pair cases are swaps (C_017_2_9_4, C_021_1_3_4, C_023_2_10_2, C_025_2_10_2, C_027_1_4_1, C_027_2_11_5) |
+| Scans with < 3 raters (and others shifted / swapped) | The **anatomy check decides the flag** (positions of the labels); flag only with the suggested relabelling, never a relabelling from anatomy alone; no more blanket "check manually" flag |
+| Shifted | C_001_2_1_1 and C_009_1_9_1 are shifted (as the two 16_2) |
+| C_017_1_3_3 | Not swapped (item left out) |
+| Incomplete | Partial drawing checked on **L3 only**; every nucleus checked for "drawn on one side only" |
+| C_027_2_11_3 (empty) | Deleted |
+| `far_points` | Separate problem, **before** `stray_points`: pieces far from the delineation's main structure (> 10 mm, the viewer's "outside the frame"), set to 0; `stray_points` handles the closer pieces |
+
 These decisions replace the corresponding options of section 2 (3a: real extras are flagged with a suggestion,
 never passed to an automatic renumbering beyond today's `swapped_labels`).
 
@@ -202,7 +215,7 @@ nuclei or missing frames are left out (stray and far points do not count, they a
 |---|---|
 | 0–1 diagnostics (numbers above) | done 2026-11-30, by throw-away scripts (not in the repo) |
 | 1 benchmark script | **done** 2026-11-30: `ANALYSIS/flag_benchmark.py`, baseline in `RESULTS/flag_benchmark/2026-11-30_1839_baseline/` (see 'Benchmark runs') |
-| 2 learn the reviewer's criteria | 5 L3 cases looked at (rule: inferior part of L3 missing); rest not started |
+| 2 learn the reviewer's criteria | **done** 2026-11-30: `ANALYSIS/flag_images.py` (contact sheets of every decision, `RESULTS/flag_benchmark/2026-11-30_1839_baseline/images/`), rules in section 7, disagreements answered (section 4) |
 | 3a–3h | not started |
 | 4, 5 | not started |
 
@@ -227,3 +240,21 @@ How the reviewer's decisions are read:
 Baseline flags on nothing the reviewer marked: 21 `swapped_labels` (12 "only 1–2 raters / empty consensus: check
 manually", 9 others including 3 relabellings 7↔9 the reviewer did not flag: C_017_2_9_4, C_025_2_10_2, C_027_1_4_1),
 1 `stray_points` (C_003_2_16_2, the shifted rater), 1 `missing_frames` (C_001_2_7_2, label 3 L z 138–139).
+
+## 7. Rules learnt from the reviewer (step 2, 2026-11-30)
+
+Learnt from the contact sheets (`python ANALYSIS/flag_images.py`, in `RESULTS/flag_benchmark/<run>/images/`:
+the rater's nucleus as a gold contour over the frequency of that nucleus among the other raters) and from
+measurements on the files as reviewed. "Others" = the other raters of the scan the reviewer could see;
+"majority" = strict majority of them (with 2 others, both). Numbers = reviewer's decisions matched / total.
+
+| Error type | What the reviewer did (rule learnt) | Evidence | Disagreements to ask |
+|---|---|---|---|
+| **Incomplete L3** | Flags L3 when the **inferior part** that the others draw is not drawn (9/11 cases), or when L3 is too narrow left-right (C_033_1_5_7). Also a nucleus missing on one side (right L6 of C_031_2_11_7). Only L3 was checked for partial drawing | With ≥ 2 others: L3 side covers < 70 % (and ≥ 20 %) of the others' majority L3, **or** its lowest slice is ≥ 3 slices above theirs → 9/9 reviewer delineations, 9 others flagged. Without others: L3 bottom ≥ 2 slices above the bottoms of L2 and L8 of the same delineation (normally level, median 0) → 8/10, 4 others | Unmarked but flagged by both rules: C_023_2_10_2, C_027_1_4_4, C_031_1_4_4 |
+| **Swapped labels** | Adds a swap when the labels 7/8/9 are drawn in each other's place; early in the review the same swaps were only confirmed as **abnormal volumes on both labels** (L7 too big + L9 too small, L8 too small + L9 too big), as the reviewer's own comments say for C_035_2 / C_037_2 | Anatomy (position of each label relative to the centre of its side, learnt from all 425 delineations: spread 1–2.6 mm, 7/8/9 are 6–11 mm apart; best one-to-one assignment ≠ the rater's labels): all 10 explicit swaps but C_017_1_3_3, and the 6 volume-pair swaps (C_017_2_9_4, C_021_1_3_4, C_023_2_10_2, C_025_2_10_2, C_027_1_4_1, C_027_2_11_5). Others' consensus fails when the others are themselves swapped or shifted (C_017_1, C_011_2) and refuses swaps it would have to "merge" (C_015_2_9_4, C_021_1_3_1, C_021_1_3_4) | C_017_1_3_3 (anatomy: labels correct); swaps found by anatomy and not marked: C_001_1_1_3, C_003_1_1_3 (seen without enough others to compare), C_011_2_9_2, C_011_2_9_4 |
+| **Shifted** | Whole delineation in another place than the others' | Overlap (Dice) of the whole mask with the others' majority < 0.3: 16_2 in C_003_2 (0.20) and C_017_1 (0.06); also C_001_2_1_1 (0.01, 22 voxels lower, typed "more or fewer nuclei" by the reviewer) and C_009_1_9_1 (0.29, 9 voxels posterior, not marked) | C_001_2_1_1, C_009_1_9_1 |
+| **Stray points (isolated fragments)** | Confirms pieces > 3 mm from the block of their nucleus lying **outside** the thalamus; rejects pieces lying inside the region where the others draw nuclei (C_003_2_8_1, C_029_2_11_2) or large pieces just below the nucleus (C_001_2_7_2, 101 voxels, a nucleus cut by a gap) | Distance > 3 mm (viewer), outside the others' majority of any nucleus (< 50 % of the piece inside), not a ≥ 50-voxel piece within 5 mm → 64/67 confirmed, 4/7 rejected flagged (today, 5 mm: 59/67, 3/7) | Rejected: C_001_2_1_1 (single voxels 34–36 mm away), C_009_2_9_2 (only 1 other), C_025_1_4_4 (same pattern as the confirmed C_001_2_7_5) |
+| **Voxels far away (outside the frame)** | Always confirmed (27/27) | All already removed by `stray_points` (and by the new rule) | Is a separate `far_points` needed? |
+| **Missing frames (gaps)** | Confirms most gaps whose smaller part has ≥ 3 voxels; rejects every gap with a 1-voxel part (9/9); gaps along x are mostly rejected (8/11) | Smaller part ≥ 3 voxels and gap along y or z: 26/29 confirmed, 6/22 rejected flagged; ≥ 3 voxels on any axis: 27/29, 10/22. The others drawing on the empty slice, or the alignment of the parts, do **not** separate them (planned rule 3e rejected) | Which criterion? |
+| **Abnormal volume** | Confirms when the nucleus is **in the wrong place** (swap, shift) or really missing; rejects when it is in the right place but drawn more generously or tightly (raters 10_2, 11_4) | 49/78 confirmed volumes already explained by a flag on the same label; the rest are the swaps / shifts / incomplete L3 above | — |
+| **Nuclei (> 9 / < 9)** | Rejected or left undecided every deletion, **without seeing the files** (already deleted at review time); comments: "check by hand", "maybe just mislabelled" | 18 of the 20 extra labels are real nuclei placed where the missing one should be (images: C_017_1_3_4, C_027_2_11_1); 2 are specks (C_003_1_1_4: 11 vox, C_009_2_9_4: 5 vox). C_027_2_11_3 is really empty | C_027_2_11_3 (empty: delete?) |

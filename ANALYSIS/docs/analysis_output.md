@@ -37,6 +37,7 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; a **before / after page** showing what `fix_problems.py` changed in each file; a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
 | `flag_benchmark.py` | Scores the flagging of `fix_problems.py` against the manual review (`RESULTS/error_report/`): runs `fix_problems.py` on the files as reviewed, in a temporary folder (never `DATA/`), writes `RESULTS/flag_benchmark/<run>/report.md` + `history.csv` (~40 s) |
+| `flag_images.py` | Contact sheets of the reviewer's decisions (files as reviewed): the rater's nucleus over the frequency of that nucleus among the other raters, one PNG per error type and decision in `RESULTS/flag_benchmark/<run>/images/` (~2 min) |
 | `docs/flagging_improvement_plan.md` | Plan (and diagnostic numbers) to improve the automatic flagging from the manual review in `RESULTS/error_report/` |
 
 Run order:
@@ -348,3 +349,9 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   reviewed scans were reviewed completely (129 delineations). Baseline run (`RESULTS/flag_benchmark/*_baseline`):
   far 27/27, swapped 9/10, stray 59/67 (3 rejected flagged), gap 3/29, incomplete 0/11, shifted 0/2, nuclei: the
   4 rejected deletions are deleted.
+- 2026-11-30 — Step 2 of the flagging plan (learn the reviewer's criteria): `ANALYSIS/flag_images.py` draws every
+  decision; rules learnt and the reviewer's answers to the disagreements in `flagging_improvement_plan.md` (sections
+  4 and 7). Main findings: incomplete L3 = inferior part not drawn; swaps recognised by the position of the labels
+  (anatomy) even without other raters; shifted = whole mask overlapping the others with Dice < 0.3; rejected
+  fragments lie inside the thalamus; gaps: no measure separates the decisions, rule chosen by the reviewer
+  (≥ 3 voxels, any axis). The benchmark now also reads the reviewer's answers (re-typed and implied items).

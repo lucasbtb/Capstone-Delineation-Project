@@ -14,6 +14,8 @@ Each reviewer item is matched with the flags of the problems that should catch i
 label / side / slices when the fix text gives them. Scores:
   per error type   errors caught (recall, target >= 90 %), rejected items flagged anyway (target 0);
   per problem      its flags on reviewed delineations: on an error, on a rejected item, on a 'not decided' item,
+                   on an abnormal volume the reviewer confirmed on the same label ('error (volume)': a swap or a
+                   shift seen by the reviewer as abnormal volumes; counted as correct, in its own column),
                    on a delineation deleted before the review ('not seen'), or on nothing the reviewer marked
                    (the reviewer saw the whole delineation and did not add it). Precision leaves out 'not decided'
                    and 'not seen'.
@@ -46,7 +48,7 @@ BEFORE = ROOT / "DATA" / "DELINEATION_BEFORE_FIX"
 OUT = ROOT / "RESULTS" / "flag_benchmark"
 BASE_COLUMNS = ["filepath", "scantype", "delineationID", "session", "raterID", "raw_filepath"]
 HISTORY_COLUMNS = ["run", "kind", "name", "errors", "caught", "recall", "rejected", "rejected_flagged", "not_decided",
-                   "flags", "on_error", "on_rejected", "on_not_decided", "on_not_seen", "on_nothing_marked", "precision"]
+                   "flags", "on_error", "on_volume_error", "on_rejected", "on_not_decided", "on_not_seen", "on_nothing_marked", "precision"]
 
 # Error names of the viewer export -> error type of the benchmark
 TYPES = {
@@ -66,13 +68,21 @@ CATCHERS = {
     "incomplete": ["incomplete"], "swapped": ["swapped_labels"], "shifted": ["shifted_scan"],
     "nuclei": ["nuclei", "extra_nuclei", "missing_nuclei"], "lr_flip": ["lr_flip"], "other": [], "volume": [],
 }
-# Items whose type does not match the reviewer's own comment (plan, section 0): (delineation, type) -> new values.
-# type None = not an error (left out of the scores).
+# Items read differently from their export, on the reviewer's own comment or answer (plan, sections 0 and 4):
+# (delineation, type) -> new values. type None = not an error (left out of the scores); decision = new decision.
 RETYPE = {
     ("C_001_2_7_2", "nuclei"): {"type": "incomplete", "label": 3, "why": "comment 'L3 incomplete delineation'"},
     ("C_031_2_11_7", "incomplete"): {"label": 6, "side": "R", "why": "comment 'Pas de L6 droit' (right L6 not drawn)"},
     ("C_035_1_5_5", "swapped"): {"type": None, "why": "comment: not an error, a remark on the shape of L3"},
+    ("C_001_2_1_1", "nuclei"): {"type": "shifted", "why": "reviewer's answer 2026-11-30: the whole mask is shifted"},
+    ("C_017_1_3_3", "swapped"): {"type": None, "why": "reviewer's answer 2026-11-30: not swapped (anatomy: 8, 9 in place)"},
+    ("C_027_2_11_3", "nuclei"): {"decision": "confirmed",
+                                 "why": "reviewer's answer 2026-11-30: empty mask, to delete (rejected unseen)"},
 }
+# Errors the reviewer saw without an item of that type (answers of 2026-11-30): (delineation, type, why).
+IMPLIED = [(name, "swapped", "swap confirmed as abnormal volumes of both labels of the pair (answer 2026-11-30)")
+           for name in ("C_017_2_9_4", "C_021_1_3_4", "C_023_2_10_2", "C_025_2_10_2", "C_027_1_4_1", "C_027_2_11_5")]
+IMPLIED += [("C_009_1_9_1", "shifted", "reviewer's answer 2026-11-30: shifted (abnormal volumes confirmed)")]
 # Problems that concern the whole delineation: one flag per delineation (not one per label named in the text)
 WHOLE = {"swapped_labels", "nuclei", "extra_nuclei", "missing_nuclei", "shifted_scan"}
 SIDES = {"left": "L", "right": "R"}
@@ -113,8 +123,15 @@ def read_reviews():
             item.update({k: v for k, v in fix.items() if k != "why"}, retyped=fix["why"])
         if item["type"] is None:
             continue
-        item["truth"] = {"confirmed": True, "added": True, "rejected": False}.get(r.Decision)  # None: not decided
+        item["truth"] = {"confirmed": True, "added": True, "rejected": False}.get(item["decision"])  # None: not decided
         items.append(item)
+    for name, typ, why in IMPLIED:
+        f = next((f for f in latest if Path(f).name.removesuffix(".nii.gz") == name), None)
+        if f is not None:  # only for delineations that are in the review
+            scan, rater = Path(f).parent.name, name[len(Path(f).parent.name) + 1:]
+            items.append({"delineation": name, "scan": scan, "rater": rater, "origin": "implied", "error": typ,
+                          "type": typ, "label": None, "side": "", "position": "", "detail": "", "decision": "added",
+                          "comment": "", "retyped": why, "file": f, "truth": True})
     unseen = {Path(f).name.removesuffix(".nii.gz") for f, u in unseen.items() if u}
     return pd.DataFrame(items), sorted(latest), unseen
 
@@ -221,11 +238,16 @@ def score(items, result, unseen=()):
         caught_by.append(", ".join(sorted({p for p, _ in hits})))
         texts.append(" || ".join(sorted({f"{p}: {row[f'{p}_fix']}" for p, _ in hits if f"{p}_fix" in row})) if row is not None else "")
     items = items.assign(caught=[bool(c) for c in caught_by], caught_by=caught_by, flag_text=texts)
+    # abnormal volumes the reviewer confirmed, per delineation: a flag naming that label (or a shift) agrees with them
+    volumes = items[(items.type == "volume") & (items.truth == True)].groupby("delineation").label.apply(set)  # noqa: E712
     flag_rows = []
     for name, p, s in flags:
         truths = used.get((name, p, s), [])
+        named = {s[0]} if s[0] is not None else {sp[0] for sp in spots(p, rows.loc[name, f"{p}_fix"])}
+        confirmed_volume = volumes.get(name, set())
+        on_volume = bool(confirmed_volume) and (p == "shifted_scan" or bool(named & confirmed_volume))
         on = ("error" if True in truths else "rejected" if False in truths else "not decided" if truths
-              else "not seen" if name in unseen else "nothing marked")
+              else "error (volume)" if on_volume else "not seen" if name in unseen else "nothing marked")
         flag_rows.append({"delineation": name, "problem": p, "label": s[0], "side": s[1], "axis": s[2],
                           "slices": f"{s[3]}-{s[4]}" if s[3] is not None else "", "on": on,
                           "fix": rows.loc[name, f"{p}_fix"]})
@@ -251,9 +273,10 @@ def tables(items, flags, reviewed):
         n = g.on.value_counts()
         decided = len(g) - n.get("not decided", 0) - n.get("not seen", 0)
         by_problem.append({"problem": p, "flags": len(g), "on_error": int(n.get("error", 0)),
+                           "on_volume_error": int(n.get("error (volume)", 0)),
                            "on_rejected": int(n.get("rejected", 0)), "on_not_decided": int(n.get("not decided", 0)),
                            "on_not_seen": int(n.get("not seen", 0)), "on_nothing_marked": int(n.get("nothing marked", 0)),
-                           "precision": pct(n.get("error", 0), decided)})
+                           "precision": pct(n.get("error", 0) + n.get("error (volume)", 0), decided)})
     return pd.DataFrame(by_type), pd.DataFrame(by_problem)
 
 
@@ -310,7 +333,9 @@ def main(name="", scans="reviewed"):
                          by_problem.assign(kind="problem", name=by_problem.problem)]).assign(run=run)
     history = history.reindex(columns=HISTORY_COLUMNS)
     hist = OUT / "history.csv"
-    history.to_csv(hist, mode="a", header=not hist.exists(), index=False, encoding="utf-8-sig" if not hist.exists() else "utf-8")
+    if hist.exists():  # older runs kept; columns added since then are left empty for them
+        history = pd.concat([pd.read_csv(hist, encoding="utf-8-sig"), history]).reindex(columns=HISTORY_COLUMNS)
+    history.to_csv(hist, index=False, encoding="utf-8-sig")
     print("\nPer error type:\n" + by_type.drop(columns="catchers").to_string(index=False))
     print("\nPer problem:\n" + by_problem.to_string(index=False))
     print(f"\nReport: {(run_dir / 'report.md').relative_to(ROOT)}")

@@ -23,5 +23,5 @@
 - Open questions: `DOCUMENTATION/questions.md`
 - Instructions for the analysis: `ANALYSIS/docs/analysis_instructions.md`
 - Problems in the data, and how the instructions were implemented: `ANALYSIS/docs/analysis_output.md`
-- Scripts: `ANALYSIS/` (`build_clean_data.py`, `fix_problems.py`, `staple.py`, `flag_benchmark.py`, `viewer/`, `delineation_explorer/`) — how they work: `ANALYSIS/docs/analysis_output.md`, viewer: `ANALYSIS/docs/viewer.md`
+- Scripts: `ANALYSIS/` (`build_clean_data.py`, `fix_problems.py`, `staple.py`, `flag_benchmark.py`, `flag_images.py`, `viewer/`, `delineation_explorer/`) — how they work: `ANALYSIS/docs/analysis_output.md`, viewer: `ANALYSIS/docs/viewer.md`
 - Manual reviews exported from the viewer (reference for the flagging): `RESULTS/error_report/`; scores of the automatic flagging against them: `RESULTS/flag_benchmark/` (`ANALYSIS/flag_benchmark.py`); plan: `ANALYSIS/docs/flagging_improvement_plan.md`
