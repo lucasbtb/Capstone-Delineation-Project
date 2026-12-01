@@ -38,6 +38,7 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
 | `flag_benchmark.py` | Scores the flagging of `fix_problems.py` against the manual review (`RESULTS/error_report/`): runs `fix_problems.py` on the files as reviewed, in a temporary folder (never `DATA/`), writes `RESULTS/flag_benchmark/<run>/report.md` + `history.csv` (~40 s) |
 | `flag_images.py` | Contact sheets of the reviewer's decisions (files as reviewed): the rater's nucleus over the frequency of that nucleus among the other raters, one PNG per error type and decision in `RESULTS/flag_benchmark/<run>/images/` (~2 min) |
+| `flagging_report.py` | PDF report of the problems (`RESULTS/flagging_report.pdf`): for each problem, how it is flagged, how it is corrected, its numbers on the data and on the review, and before / after pictures of real cases (~10 s) |
 | `docs/flagging_improvement_plan.md` | Plan (and diagnostic numbers) to improve the automatic flagging from the manual review in `RESULTS/error_report/` |
 
 Run order:
@@ -435,3 +436,5 @@ mean Dice 0.79, whole-thalamus 0.88, 10 masks < 0.5, 2 scans not converged.
   86 (55 by the consensus, 31 by a clear anatomy, 17 of them with the consensus agreeing), 8 still flag only; real
   extra nuclei renumbered 3, 6 still flagged; 13 deleted. STAPLE: **45** references (was 43), 132 delineations left
   out (was 148).
+- 2026-12-01 — `ANALYSIS/flagging_report.py` → `RESULTS/flagging_report.pdf` (11 pages): how each problem is flagged and
+  corrected, with numbers and before / after pictures of real cases, for the team that checks the final delineations.
