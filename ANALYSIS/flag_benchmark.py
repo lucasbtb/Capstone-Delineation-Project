@@ -27,6 +27,10 @@ Outputs, in RESULTS/flag_benchmark/:
 Usage: python ANALYSIS/flag_benchmark.py [--name LABEL] [--scans all]   (~2 min for the reviewed scans)
        python ANALYSIS/flag_benchmark.py --anatomy    prints fix_problems.ANATOMY recomputed from the files of
                                                       DATA/DELINEATION_CLEAN (to paste in fix_problems.py)
+       python ANALYSIS/flag_benchmark.py --review-list RUN   writes RUN/to_review.csv (step 4 of the plan): the
+              reviewed delineations where a flag lands on nothing the reviewer marked, and a sample of the other
+              delineations per kind of flag (and not flagged at all), to check in the viewer. RUN: a run made
+              with --scans all
 """
 
 import argparse
@@ -293,11 +297,11 @@ def md(df):
     return "\n".join(lines) + "\n"
 
 
-def write_report(run_dir, run, items, flags, by_type, by_problem, n_dels, n_scans):
+def write_report(run_dir, run, items, flags, by_type, by_problem, n_dels, n_scans, reviewed=()):
     show = ["delineation", "type", "label", "side", "detail", "decision", "comment", "caught_by", "flag_text"]
     missed = items[(items.truth == True) & ~items.caught & (items.type != "volume")]  # noqa: E712
     wrong = items[(items.truth == False) & items.caught & (items.type != "volume")]  # noqa: E712
-    nothing = flags[flags.on == "nothing marked"]
+    nothing = flags[(flags.on == "nothing marked") & flags.delineation.isin(reviewed)]  # reviewed delineations only
     text = [f"# Flagging benchmark — {run}\n",
             f"Reviewed state of {n_dels} delineations ({n_scans} scans) run through `fix_problems.py`; reference = "
             f"the reviewer's decisions. Targets: recall >= 90 %, no rejected item flagged.\n",
@@ -311,10 +315,20 @@ def write_report(run_dir, run, items, flags, by_type, by_problem, n_dels, n_scan
     (run_dir / "report.md").write_text("\n".join(text), encoding="utf-8")
 
 
-def main(name="", scans="reviewed"):
+def main(name="", scans="reviewed", rescore=None):
+    """Runs fix_problems.py on the reviewed state and scores it; rescore=RUN: scores again the flags.csv of an
+    earlier run (new reviews or new scoring rules), written in a new run folder."""
     items, reviewed_files, unseen = read_reviews()
     reviewed = sorted({Path(f).name.removesuffix(".nii.gz") for f in reviewed_files})
     reviewed_scans = {Path(f).parent.name for f in reviewed_files}
+    if rescore:
+        result = pd.read_csv(OUT / rescore / "flags.csv", index_col="index", encoding="utf-8-sig",
+                             dtype={"delineationID": str, "raterID": str}, keep_default_na=False)
+        result["deleted"] = result.deleted.astype(str) == "True"
+        table = result.assign(scan=result.scantype + "_" + result.delineationID + "_" + result.session.astype(str))
+        name = name or f"rescore-{rescore}"
+        print(f"Scoring again {OUT.name}/{rescore}/flags.csv ({len(table)} delineations)")
+        return finish(name, items, unseen, reviewed, result, table)
     table = pd.read_csv(fp.TABLE, index_col="index", dtype={"delineationID": str, "raterID": str},
                         keep_default_na=False)
     table["scan"] = table.scantype + "_" + table.delineationID + "_" + table.session.astype(str)
@@ -323,15 +337,24 @@ def main(name="", scans="reviewed"):
     print(f"Benchmark: {len(items)} reviewer items on {len(reviewed)} delineations; "
           f"running fix_problems.py on {len(table)} delineations ({table.scan.nunique()} scans)")
     result = run_pipeline(table.drop(columns="scan"))
+    return finish(name, items, unseen, reviewed, result, table)
+
+
+def finish(name, items, unseen, reviewed, result, table):
+    """Scores the result, writes the run folder and appends to history.csv."""
     items, flags = score(items, result, unseen)
     by_type, by_problem = tables(items, flags, reviewed)
 
     run = datetime.now().strftime("%Y-%m-%d_%H%M") + (f"_{name}" if name else "")
+    k = 2
+    while (OUT / run).exists():  # never write into an earlier run (two runs in the same minute)
+        run = f"{run.split('~')[0]}~{k}"
+        k += 1
     run_dir = OUT / run
     run_dir.mkdir(parents=True, exist_ok=True)
     items.to_csv(run_dir / "items.csv", index=False, encoding="utf-8-sig")
     result.to_csv(run_dir / "flags.csv", encoding="utf-8-sig")
-    write_report(run_dir, run, items, flags, by_type, by_problem, len(table), table.scan.nunique())
+    write_report(run_dir, run, items, flags, by_type, by_problem, len(table), table.scan.nunique(), reviewed)
     history = pd.concat([by_type.assign(kind="type", name=by_type.type),
                          by_problem.assign(kind="problem", name=by_problem.problem)]).assign(run=run)
     history = history.reindex(columns=HISTORY_COLUMNS)
@@ -342,6 +365,61 @@ def main(name="", scans="reviewed"):
     print("\nPer error type:\n" + by_type.drop(columns="catchers").to_string(index=False))
     print("\nPer problem:\n" + by_problem.to_string(index=False))
     print(f"\nReport: {(run_dir / 'report.md').relative_to(ROOT)}")
+
+
+REVIEW_SAMPLE = [  # (category, problem, pattern of its fix text, how many): one delineation per scan, by name order
+    ("shifted", "shifted_scan", "", 6),
+    ("swap from anatomy only", "swapped_labels", "anatomy suggests", 5),
+    ("swap not fixed (Dice)", "swapped_labels", "Dice too low|would merge", 3),
+    ("swap fixed (check the relabelling)", "swapped_labels", "^fixed", 3),
+    ("real extra nucleus", "extra_nuclei", "real nucleus", 6),
+    ("deleted (< 9 nuclei)", "missing_nuclei", "deleted", 3),
+    ("incomplete L3", "incomplete", "label 3", 5),
+    ("nucleus on one side only", "incomplete", "not drawn", 3),
+    ("missing frames", "missing_frames", "", 3),
+    ("far points removed", "far_points", "", 2),
+    ("stray points removed", "stray_points", "", 2),
+]
+
+
+def review_list(run):
+    """RUN/to_review.csv: what the reviewer should check in the viewer (step 4)."""
+    run_dir = OUT / run
+    flags = pd.read_csv(run_dir / "flags.csv", encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    flags["delineation"] = flags.filepath.map(lambda f: Path(f).name.removesuffix(".nii.gz"))
+    flags["scan"] = flags.scantype + "_" + flags.delineationID + "_" + flags.session
+    _, reviewed_files, unseen = read_reviews()
+    reviewed = {Path(f).name.removesuffix(".nii.gz") for f in reviewed_files} - unseen
+    problems = [c.removesuffix("_flag") for c in flags.columns if c.endswith("_flag")]
+    text = lambda r: " || ".join(f"{p}: {r[f'{p}_fix']}" for p in problems if r[f"{p}_flag"] == "True")
+    rows = []
+    report = run_dir / "report.md"  # reviewed delineations: flags on nothing the reviewer marked
+    if report.exists():
+        part = report.read_text(encoding="utf-8").split("## Flags on nothing the reviewer marked")[1].split("\n## ")[0]
+        for name, problem in sorted({tuple(l.split("|")[1:3]) for l in part.splitlines()[4:] if l.startswith("| ")}):
+            name, problem = name.strip(), problem.strip()
+            if name not in reviewed:
+                continue
+            row = flags[flags.delineation == name].iloc[0]
+            rows.append({"category": f"reviewed, {problem} flags nothing you marked", "delineation": name,
+                         "scan": row.scan, "rater": row.raterID, "flags": text(row)})
+    others = flags[~flags.delineation.isin(reviewed) & ~flags.delineation.isin(unseen)]
+    for category, problem, pattern, n in REVIEW_SAMPLE:
+        if f"{problem}_flag" not in others:
+            continue
+        hit = others[(others[f"{problem}_flag"] == "True") & others[f"{problem}_fix"].str.contains(pattern)]
+        hit = hit.sort_values("delineation").drop_duplicates("scan").head(n)
+        rows += [{"category": category, "delineation": r.delineation, "scan": r.scan, "rater": r.raterID,
+                  "flags": text(r)} for _, r in hit.iterrows()]
+    clean = others[(others[[f"{p}_flag" for p in problems]] != "True").all(axis=1)]
+    clean = clean.sort_values("delineation").drop_duplicates("scan")
+    rows += [{"category": "not flagged at all (look for a miss)", "delineation": r.delineation, "scan": r.scan,
+              "rater": r.raterID, "flags": ""} for _, r in clean.iloc[::max(len(clean) // 5, 1)].head(5).iterrows()]
+    out = pd.DataFrame(rows, columns=["category", "delineation", "scan", "rater", "flags"]).assign(
+        your_decision="", comment="")
+    out.to_csv(run_dir / "to_review.csv", index=False, encoding="utf-8-sig")
+    print(out.groupby("category", sort=False).size().to_string())
+    print(f"{len(out)} delineations: {(run_dir / 'to_review.csv').relative_to(ROOT)}")
 
 
 def learn_anatomy():
@@ -369,5 +447,12 @@ if __name__ == "__main__":
     parser.add_argument("--scans", choices=["reviewed", "all"], default="reviewed",
                         help="run on the reviewed scans only (default) or on every scan (flags.csv for all)")
     parser.add_argument("--anatomy", action="store_true", help="print the ANATOMY table recomputed from the data")
+    parser.add_argument("--review-list", metavar="RUN", help="write RUN/to_review.csv (step 4 of the plan)")
+    parser.add_argument("--rescore", metavar="RUN", help="score again the flags.csv of an earlier run (no rerun)")
     args = parser.parse_args()
-    learn_anatomy() if args.anatomy else main(args.name, args.scans)
+    if args.anatomy:
+        learn_anatomy()
+    elif args.review_list:
+        review_list(args.review_list)
+    else:
+        main(args.name, args.scans, args.rescore)

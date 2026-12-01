@@ -217,7 +217,7 @@ nuclei or missing frames are left out (stray and far points do not count, they a
 | 1 benchmark script | **done** 2026-11-30: `ANALYSIS/flag_benchmark.py`, baseline in `RESULTS/flag_benchmark/2026-11-30_1839_baseline/` (see 'Benchmark runs') |
 | 2 learn the reviewer's criteria | **done** 2026-11-30: `ANALYSIS/flag_images.py` (contact sheets of every decision, `RESULTS/flag_benchmark/2026-11-30_1839_baseline/images/`), rules in section 7, disagreements answered (section 4) |
 | 3 algorithm changes | **done** 2026-11-30 (commit "Step 3"): every rule of section 7 in `fix_problems.py`; reviewed by an independent agent (4 bugs found and fixed: idempotence of `swapped_labels` with peers fixed / deleted later → extra passes in `main()` and peers with < 9 nuclei left out; partial swap fix text; `far_points` seed); `staple.py` clean-only; tests updated. Two changes after learning: L3 coverage threshold 0.65 instead of 0.70 (same 10 reviewer cases, 66 instead of 80 flags on the whole data); `far_points` main structure grown from the largest piece(s) |
-| 4 loop with the reviewer | list prepared (section 8); waiting for the reviewer (needs the real pipeline rerun on `DATA/` to see the flags in the viewer) |
+| 4 loop with the reviewer | list ready: `RESULTS/flag_benchmark/2026-11-30_2039_step3-final-all-scans/to_review.csv` (53 delineations, section 8); waiting for the reviewer (needs the real pipeline rerun on `DATA/` to see the flags in the viewer) |
 | 5 integration and docs | done with step 3 (viewer error names, `staple.py`, tests, `analysis_output.md`, `viewer.md`, `questions.md`, `context.md`); to finish after step 4 |
 
 ## 6. Benchmark runs
@@ -246,6 +246,9 @@ Flags of step3-final on reviewed delineations where the reviewer marked nothing:
 missing_frames 73 %. Whole data (408 delineations, temporary run `step3-all-scans`, before the 0.65 threshold):
 shifted 8, swapped 93 (51 relabelled, 22 anatomy only, 14 Dice too low, 6 would merge), extra_nuclei 8 (6 real),
 missing_nuclei 17 (13 deleted), far 115, stray 90, missing_frames 94, incomplete 88 (66 with 0.65).
+Whole data with the final code (`2026-11-30_2039_step3-final-all-scans`, 2 passes): shifted 8, swapped 93,
+extra_nuclei 8, missing_nuclei 17, far 115, stray 90, missing_frames 94, incomplete 70. STAPLE: 148 of the 395
+delineations kept are not clean, 43 of the 110 scans keep ≥ 3 clean delineations (79 with ≥ 3 delineations).
 
 Baseline flags on nothing the reviewer marked: 21 `swapped_labels` (12 "only 1–2 raters / empty consensus: check
 manually", 9 others including 3 relabellings 7↔9 the reviewer did not flag: C_017_2_9_4, C_025_2_10_2, C_027_1_4_1),
@@ -268,3 +271,22 @@ measurements on the files as reviewed. "Others" = the other raters of the scan t
 | **Missing frames (gaps)** | Confirms most gaps whose smaller part has ≥ 3 voxels; rejects every gap with a 1-voxel part (9/9); gaps along x are mostly rejected (8/11) | Smaller part ≥ 3 voxels and gap along y or z: 26/29 confirmed, 6/22 rejected flagged; ≥ 3 voxels on any axis: 27/29, 10/22. The others drawing on the empty slice, or the alignment of the parts, do **not** separate them (planned rule 3e rejected) | Which criterion? |
 | **Abnormal volume** | Confirms when the nucleus is **in the wrong place** (swap, shift) or really missing; rejects when it is in the right place but drawn more generously or tightly (raters 10_2, 11_4) | 49/78 confirmed volumes already explained by a flag on the same label; the rest are the swaps / shifts / incomplete L3 above | — |
 | **Nuclei (> 9 / < 9)** | Rejected or left undecided every deletion, **without seeing the files** (already deleted at review time); comments: "check by hand", "maybe just mislabelled" | 18 of the 20 extra labels are real nuclei placed where the missing one should be (images: C_017_1_3_4, C_027_2_11_1); 2 are specks (C_003_1_1_4: 11 vox, C_009_2_9_4: 5 vox). C_027_2_11_3 is really empty | C_027_2_11_3 (empty: delete?) |
+
+## 8. Step 4 — what goes back to the reviewer
+
+`python ANALYSIS/flag_benchmark.py --review-list <run>` (run made with `--scans all`) writes `<run>/to_review.csv`:
+1. the **reviewed** delineations where a new flag lands on nothing the reviewer marked (possible misses of the
+   review, or rules learnt too broadly): incomplete L3 (7), swaps found by the anatomy (4: C_001_1_1_3,
+   C_003_1_1_3, C_011_2_9_2, C_011_2_9_4), missing frames (4);
+2. a **sample of the delineations never reviewed**, per kind of flag (one per scan): shifted, swap from anatomy only,
+   swap not fixed, swap fixed (is the relabelling right?), real extra nucleus (is the suggested nucleus right?),
+   deleted (< 9 nuclei), incomplete L3, nucleus on one side only, missing frames, far / stray points removed (before /
+   after page);
+3. a few delineations **not flagged at all**, to look for misses.
+
+How to answer: review them in the viewer as before (confirm / reject the automatic errors, add the missing ones)
+and export the review as CSV into `RESULTS/error_report/` (`review_viewer_<date>_Delineations.csv` and
+`_Errors.csv`). The benchmark reads every export (the newest review of a delineation counts), so the answers are
+added to what is learnt; then the rules are adjusted and `flag_benchmark.py` rerun. The viewer must show the new
+flags: the pipeline has to be rerun on `DATA/` first (`build_clean_data.py`, `fix_problems.py`, `staple.py`,
+`viewer/build_viewer.py`).

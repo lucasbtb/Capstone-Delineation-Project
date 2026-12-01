@@ -49,6 +49,9 @@ python ANALYSIS/fix_problems.py                 # flag + fix the further problem
 python ANALYSIS/staple.py                       # STAPLE references, 4 scans in parallel (--workers N, --resume)
 python ANALYSIS/viewer/build_viewer.py          # then open RESULTS/viewer/index.html (also builds before_after.html)
 python ANALYSIS/flag_benchmark.py --name <label> # scores of the flagging against the manual review (RESULTS/flag_benchmark/)
+python ANALYSIS/flag_benchmark.py --scans all --name <label>   # same, run on every scan (flags.csv for all)
+python ANALYSIS/flag_benchmark.py --review-list <run>  # <run>/to_review.csv: what to check in the viewer (plan, step 4)
+python ANALYSIS/flag_benchmark.py --rescore <run>      # score again the flags of a run (new reviews), no rerun
 ```
 
 Every script rebuilds its outputs from scratch: rerun the later steps after changing an earlier one.
@@ -170,7 +173,7 @@ not clean and is left out of STAPLE.
 
 | Instruction | Implementation |
 |---|---|
-| For each scan with three or more **clean** delineations | Only clean delineations count (instructions, 2026-11-30): a delineation on which a blocking problem is still flagged (`fix_problems.still_flagged`: shifted, swapped labels not fixed, real extra nuclei, missing frames, incomplete) is left out, and listed at the end of the report. With the new rules (whole data, temporary run of 2026-11-30): 160 of the 395 delineations kept are not clean, **39 of the 110 scans** have ≥ 3 clean delineations (79 have ≥ 3 delineations). See "Things to worry about" 17 |
+| For each scan with three or more **clean** delineations | Only clean delineations count (instructions, 2026-11-30): a delineation on which a blocking problem is still flagged (`fix_problems.still_flagged`: shifted, swapped labels not fixed, real extra nuclei, missing frames, incomplete) is left out, and listed at the end of the report. With the new rules (whole data, temporary run `2026-11-30_2039_step3-final-all-scans`): 148 of the 395 delineations kept are not clean, **43 of the 110 scans** have ≥ 3 clean delineations (79 have ≥ 3 delineations; 54 if missing frames did not block, 65 if neither missing frames nor incomplete did). See "Things to worry about" 17 |
 | Takes the clean delineations | Reads `DATA/DELINEATION_CLEAN/delineations.csv`, skipping rows whose file was deleted by `fix_problems.py` and the delineations that are not clean (above) |
 | Applies STAPLE → reference delineations | Multi-label STAPLE (Warfield et al. 2004), in numpy. Estimates at the same time the most probable delineation and each rater's reliability, so an unreliable rater weighs less than in a majority vote |
 | Saves them in `DATA/STAPLE` | `DATA/STAPLE/<scan>_staple.nii.gz`, e.g. `C_001_1_staple.nii.gz` (labels 0–9, same grid as the masks) |
@@ -258,11 +261,12 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
 16. **Solved (2026-11-30): `nuclei` deleted delineations whose extra labels are real nuclei** (18 of the 20 extra
    labels). See 2.
 17. **STAPLE now covers far fewer scans.** With the reviewer's rule (STAPLE only from ≥ 3 clean delineations), only
-   39 of the 110 scans keep a reference (79 before): 94 delineations are left out for missing frames (flag only, the
-   rule flags 10/22 gaps the reviewer rejected), 88 for incomplete L3, 40 for swapped labels not fixed. They come
-   back once corrected by hand and `fix_problems.py` rerun. To decide whether missing frames should block STAPLE.
+   43 of the 110 scans keep a reference (79 before): 94 delineations are left out for missing frames (flag only, the
+   rule flags 10/22 gaps the reviewer rejected), 70 for incomplete, 40 for swapped labels not fixed. They come back
+   once corrected by hand and `fix_problems.py` rerun. Without missing frames as a blocking problem: 54 scans;
+   without missing frames and incomplete: 65. Asked to the reviewer.
 18. **The rules are learnt from 120 delineations seen by one reviewer** (34 scans, C only). On the other scans they
-   flag: 66 incomplete L3 (the coverage threshold is close to normal variation), 22 swaps from anatomy alone (scans
+   flag: 70 incomplete (L3 partial or one side; the coverage threshold is close to normal variation), 22 swaps from anatomy alone (scans
    with < 3 usable raters), 94 delineations with gaps. Step 4 of the plan (a sample reviewed in the viewer) checks
    them. `ANATOMY` (typical positions) is learnt from the data itself: if a group systematically swaps 7 and 9, the
    template still follows the majority, but it should be relearnt (`flag_benchmark.py --anatomy`) after big changes.
