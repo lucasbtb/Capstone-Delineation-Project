@@ -391,9 +391,11 @@ def swapped_labels(d, no_changes=False):
     one-to-one to the consensus nuclei (best total Dice); a label assigned to another nucleus than its own, with a
     Dice >= 0.2 and better than its own, has moved. Moved labels are relabelled (instructions: Dice > 0.5; labels that
     trade places together: mean >= 0.5, none < 0.3), otherwise only flagged. With fewer usable raters, the anatomy
-    decides (reviewer, 2026-11-30): flagged only when the positions of the labels say they are swapped, with the
-    suggested relabelling; never relabelled from anatomy alone. A shifted delineation is not checked (position
-    problem). Must run BEFORE extra_nuclei / missing_nuclei, which count the nuclei."""
+    decides (reviewer, 2026-11-30): flagged when the positions of the labels say they are swapped. The anatomy
+    relabels by itself only when it is CLEAR (reviewer, step 4): the same relabelling on both sides (gain >= 3 on
+    each) — with fewer usable raters, or when the consensus points the same way but its Dice is too low / would merge
+    labels (never against the consensus). Otherwise flagged with the suggested relabelling. A shifted delineation is
+    not checked (position problem). Must run BEFORE extra_nuclei / missing_nuclei, which count the nuclei."""
     data = d.data
     if not data.any() or d.is_flagged("shifted_scan"):
         return False, ""
@@ -406,6 +408,9 @@ def swapped_labels(d, no_changes=False):
             return False, ""
         why = (f"only {len(peers) + 1} usable rater{'s' if peers else ''}, < {MIN_RATERS}" if consensus is None
                else "empty consensus of the other raters")
+        clear = clear_anatomy(data)
+        if clear:
+            return _relabel(d, clear, f"(anatomy, both sides; {why})", no_changes)
         text = _sides_text({s: ", ".join(f"{l}->{n}" for l, n in sorted(m.items())) for s, m in swaps.items()})
         return True, f"not fixed ({why}): anatomy suggests {text}"
 
@@ -435,7 +440,14 @@ def swapped_labels(d, no_changes=False):
             relabel.update({l: moved[l][0] for l in group})
     text = lambda items: ", ".join(f"{l}->{v[0]} (Dice {v[1]:.2f})" for l, v in items)
     final = [relabel.get(l, l) for l in labels]
-    if relabel and len(set(final)) < len(final):  # two labels would end up with the same nucleus
+    merge = relabel and len(set(final)) < len(final)  # two labels would end up with the same nucleus
+    if merge or not relabel:
+        clear = clear_anatomy(data)  # the consensus points the same way: a clear anatomy decides
+        if clear and any(l in clear for l in moved) and all(clear[l] == v[0] for l, v in moved.items() if l in clear):
+            why = "relabelling would merge labels" if merge else "Dice too low to relabel"
+            return _relabel(d, clear, f"(anatomy, both sides; consensus agrees: {text(moved.items())}, {why})",
+                            no_changes)
+    if merge:
         return True, f"not fixed (relabelling would merge labels): {text(moved.items())}"
     if not relabel:
         return True, f"not fixed (Dice too low to relabel): {text(moved.items())}"
@@ -450,6 +462,29 @@ def swapped_labels(d, no_changes=False):
     d.save(fixed)
     # the labels left are still swapped: action and status in one text, as a rerun will write them (merge_history)
     return True, f"fixed: relabelled {detail}" + (f"{SEP}{status}" if status else "")
+
+
+def clear_anatomy(data):
+    """The relabelling the anatomy gives when it is clear: the same on both sides (each with a gain >= ANATOMY_GAIN),
+    one-to-one and not merging two labels; None otherwise."""
+    swaps = anatomy_swaps(data)
+    if set(swaps) != {"L", "R"} or swaps["L"] != swaps["R"]:
+        return None
+    mapping, labels = swaps["L"], get_labels(data) or set()
+    final = [mapping.get(l, l) for l in labels]
+    return mapping if len(set(final)) == len(final) else None
+
+
+def _relabel(d, mapping, why, no_changes):
+    """Relabels the delineation with `mapping` (simultaneously) and returns (flag, fix text)."""
+    detail = ", ".join(f"{l}->{n}" for l, n in sorted(mapping.items())) + f" {why}"
+    if no_changes:
+        return True, f"not fixed (no_changes): {detail}"
+    data, fixed = d.data, d.data.copy()
+    for label, n in mapping.items():
+        fixed[data == label] = n
+    d.save(fixed)
+    return True, f"fixed: relabelled {detail}"
 
 
 # ---------------------------------------------------------------- 1. more than 9 nuclei, 2. fewer than 9 nuclei
@@ -480,14 +515,18 @@ def classify_extra(data):
     return outliers, real
 
 
-def suggest_nuclei(data, labels):
-    """Nucleus that the position of each label suggests (anatomy, one-to-one with the other labels):
-    {label: '8', '8 (left); 9 (right)' or 'none'}."""
+def extra_targets(data, labels):
+    """Nucleus that the position of each label suggests on each side (anatomy, one-to-one with the other labels):
+    {label: {side: nucleus}}."""
     per_side = {s: moved for s, (moved, _) in anatomy_assignment(data, only_1_9=False).items()}
+    return {label: {s: m[label] for s, m in per_side.items() if label in m} for label in labels}
+
+
+def suggest_nuclei(data, labels):
+    """Nucleus that the position of each label suggests, as text: {label: '8', '8 (left); 9 (right)' or 'none'}."""
     present = get_labels(data) or set()
     out = {}
-    for label in labels:
-        by_side = {s: m[label] for s, m in per_side.items() if label in m}
+    for label, by_side in extra_targets(data, labels).items():
         if not by_side:
             out[label] = "none"
             continue
@@ -500,27 +539,45 @@ def suggest_nuclei(data, labels):
 def extra_nuclei(d, no_changes=False):
     """1. More than 9 nuclei: labels outside 1-9 still there after swapped_labels. An outlier (fewer than 50 voxels,
     or every piece farther than 5 mm from the nuclei 1-9) is removed (set to 0) and the delineation goes on through
-    the pipeline. A real nucleus is never removed nor renumbered here (reviewer, 2026-11-30): flagged, with the
-    nucleus its position suggests, to be checked by hand."""
+    the pipeline. A real nucleus is renumbered when its position is unambiguous (reviewer, step 4): the same nucleus
+    on both sides, and that nucleus is missing from the file; otherwise it is flagged, with the nucleus its position
+    suggests, to be checked by hand. Never removed."""
     data = d.data
     outliers, real = classify_extra(data)
     if not outliers and not real:
         return False, ""
-    real_text = ""
-    if real:
-        sugg = suggest_nuclei(data, real)
-        real_text = "not fixed (real nucleus, check by hand): " + "; ".join(
-            f"label {l} ({n} vox) suggested {sugg[l]}" for l, n in real.items())
-    if not outliers:
-        return True, real_text
-    out_text = ", ".join(f"label {l} ({n} vox, {why})" for l, (n, why) in outliers.items())
-    if no_changes:
-        return True, f"not fixed (no_changes): outlier {out_text}" + (f"; {real_text}" if real_text else "")
     cleaned = data.copy()
-    cleaned[np.isin(cleaned, list(outliers))] = 0
+    if outliers:
+        cleaned[np.isin(cleaned, list(outliers))] = 0
+    present = get_labels(cleaned) or set()
+    renumber = {}
+    for label, by_side in extra_targets(cleaned, real).items():
+        targets = set(by_side.values())
+        if set(by_side) == {"L", "R"} and len(targets) == 1 and next(iter(targets)) not in present:
+            renumber[label] = next(iter(targets))
+    if len(set(renumber.values())) < len(renumber):
+        renumber = {}  # two labels for the same nucleus: ambiguous
+    left = {l: n for l, n in real.items() if l not in renumber}
+    real_text = ""
+    if left:
+        sugg = suggest_nuclei(cleaned, left)
+        real_text = "not fixed (real nucleus, check by hand): " + "; ".join(
+            f"label {l} ({n} vox) suggested {sugg[l]}" for l, n in left.items())
+    actions = []
+    if outliers:
+        actions.append("removed outlier " + ", ".join(f"label {l} ({n} vox, {why})" for l, (n, why) in outliers.items()))
+    if renumber:
+        actions.append("renumbered " + ", ".join(f"label {l} ({real[l]} vox) -> {n} (anatomy, both sides; {n} was "
+                                                 f"missing)" for l, n in renumber.items()))
+    if not actions:
+        return True, real_text
+    if no_changes:
+        return True, f"not fixed (no_changes): {'; '.join(actions)}" + (f"; {real_text}" if real_text else "")
+    for label, n in renumber.items():
+        cleaned[data == label] = n
     d.save(cleaned)
     # action and status in one text, as a rerun will write them (merge_history): idempotent
-    return True, f"fixed: removed outlier {out_text}" + (f"{SEP}{real_text}" if real_text else "")
+    return True, f"fixed: {'; '.join(actions)}" + (f"{SEP}{real_text}" if real_text else "")
 
 
 def missing_nuclei(d, no_changes=False):

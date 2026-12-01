@@ -294,3 +294,12 @@ flags: the pipeline has to be rerun on `DATA/` first (`build_clean_data.py`, `fi
 **Step 4 answers so far:** C_001_1_1_2, L3 left too small (239 voxels vs ~1,000), not flagged → rule (c) added to
 `incomplete` (L3 smaller than half of the others' median, or of the typical L3 side without others). Benchmark
 unchanged on the review; 74 delineations flagged incomplete on the whole data (70 before).
+
+**Automatic fixes (reviewer, 2026-12-01: "fix what can be fixed without manual intervention"):**
+
+| Flag | Decision |
+|---|---|
+| Missing frames | Flag only (no automatic fill) |
+| Real extra nucleus | Renumbered when unambiguous: same nucleus on both sides, missing from the file |
+| Swaps not fixed | Relabelled when the anatomy is clear (same relabelling on both sides): with < 3 usable raters, or when the consensus agrees but is too weak; never against the consensus |
+| Shifted, incomplete | Flag only (nothing is drawn or moved for the rater) |

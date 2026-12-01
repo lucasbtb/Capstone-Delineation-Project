@@ -151,12 +151,12 @@ whole data: ~16 min for a first run (pass 2 on 372 delineations: most scans have
 
 | # | Problem (instructions) | Function | Rule and fix |
 |---|---|---|---|
-| 1 | More than 9 nuclei | `extra_nuclei` | Labels outside 1–9 still there after `swapped_labels`. **Outlier** (< 50 voxels, or every piece > 5 mm from the nuclei 1–9) → the label is set to 0 and the delineation goes on. **Real nucleus** → flag only, never removed nor renumbered, with the nucleus its position suggests (anatomy, one-to-one with the other labels): `not fixed (real nucleus, check by hand): label 10 (1143 vox) suggested 8 (missing)` |
+| 1 | More than 9 nuclei | `extra_nuclei` | Labels outside 1–9 still there after `swapped_labels`. **Outlier** (< 50 voxels, or every piece > 5 mm from the nuclei 1–9) → the label is set to 0 and the delineation goes on. **Real nucleus** → never removed; **renumbered** when its position is unambiguous (same nucleus on both sides, missing from the file; reviewer, step 4): `fixed: renumbered label 13 (302 vox) -> 7 (anatomy, both sides; 7 was missing)`; otherwise flag only with the suggested nucleus: `not fixed (real nucleus, check by hand): label 12 (1695 vox) suggested 8 (both sides)` |
 | 2 | Fewer than 9 nuclei | `missing_nuclei` | Counted **in total**: nuclei 1–9 drawn + real extra labels. < 9 → the file is **deleted**: `deleted: missing 7 8 (7 nuclei)`, `deleted: empty mask`. ≥ 9 with some of 1–9 numbered differently → flag only (see `extra_nuclei`) |
 | – (old list) | Left-right orientation | `lr_flip` | Not implemented (no case in the review). A mirrored-mask test was tried and removed: its only flag was a wrong scan |
 | 3 | Stray points | `stray_points` | For each label and side (side of a piece = side of its centre), the largest piece is the block; another piece **> 3 mm** from it (viewer's "isolated") is stray, **unless** at least half of it lies where more than half of the others draw a nucleus (inside the thalamus: the reviewer rejected those) or it has ≥ 50 voxels within 5 mm (a nucleus cut by a gap). Fix: set to 0. `fixed: 12 voxels removed (label 3 L: 1 piece, 12 voxels)` |
 | 6 | Incomplete delineation | `incomplete` | Flag only. (a) A nucleus drawn on **one side only** (< 10 voxels on a side). (b) **L3 drawn partially** (reviewer: its inferior part missing): with ≥ 2 others, per side, L3 covers < 65 % (and ≥ 20 %) of the others' majority L3, or its lowest slice is ≥ 3 slices above theirs; without, its lowest slice is ≥ 2 slices above those of L2 and L8 of the same delineation. (c) **L3 much too small**: a side smaller than half of the median of the others on that side (≥ 1 other), or of the typical L3 side (990 voxels) without others: works even when there are not enough raters (reviewer, step 4: C_001_1_1_2, 239 voxels). Only L3 is checked for partial drawing (reviewer's decision) |
-| 4 | Swapped labels | `swapped_labels` | Consensus = majority of the others, also without those whose labels the **anatomy** puts in each other's place. With ≥ 2 such others: labels (also 10–13, 35…) assigned **one-to-one** to the consensus nuclei (best total Dice); a label assigned elsewhere with Dice ≥ 0.2 and better than its own has moved; relabelled when Dice > 0.5 (labels trading places together: mean ≥ 0.5, none < 0.3), otherwise flagged. With fewer: flagged only when the anatomy says so, with the suggested relabelling, never relabelled from anatomy alone. A shifted delineation is not checked. Anatomy = typical position of each label relative to the centre of its side (`ANATOMY`, learnt from the 425 delineations; recompute with `flag_benchmark.py --anatomy`) |
+| 4 | Swapped labels | `swapped_labels` | Consensus = majority of the others, also without those whose labels the **anatomy** puts in each other's place. With ≥ 2 such others: labels (also 10–13, 35…) assigned **one-to-one** to the consensus nuclei (best total Dice); a label assigned elsewhere with Dice ≥ 0.2 and better than its own has moved; relabelled when Dice > 0.5 (labels trading places together: mean ≥ 0.5, none < 0.3), otherwise flagged. With fewer: flagged when the anatomy says so. The anatomy **relabels by itself when it is clear** (same relabelling on both sides; reviewer, step 4): with fewer usable raters, or when the consensus points the same way but its Dice is too low / would merge labels (never against it); otherwise flag only with the suggested relabelling. A shifted delineation is not checked. Anatomy = typical position of each label relative to the centre of its side (`ANATOMY`, learnt from the 425 delineations; recompute with `flag_benchmark.py --anatomy`) |
 | – (old list; reviewer) | Points far from the nuclei | `far_points` | The main structure grows from the largest piece of the whole mask on each side, taking every piece within 10 mm, again and again; the pieces left (> 10 mm from everything, the viewer's "outside the frame") are set to 0. Runs before `stray_points` |
 | 7 | Rater stopped halfway | `stopped_halfway` | Not implemented (no case in the review; close to problem 4) |
 | 5 | Missing frames | `missing_frames` | Flag only. Per label and side, an empty slice between drawn slices along x, y or z, both parts having **≥ 3 voxels** (reviewer: every gap with a 1-voxel part rejected; ≥ 3 voxels on any axis catches 27/29 confirmed gaps, 10/22 rejected also flagged). `flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)` |
@@ -279,9 +279,13 @@ mean Dice 0.79, whole-thalamus 0.88, 10 masks < 0.5, 2 scans not converged.
    could not be deleted automatically and are left for you to remove.
 
 ## Suggested changes to `analysis_instructions.md`
-- (2026-11-30, from the reviewer's later decisions) 4) Swapped labels: "Scans with fewer than 3 raters are only
-  flagged" → "With fewer than 3 usable raters (shifted or swapped raters do not count), the delineation is flagged
-  only when the positions of its labels say they are swapped (anatomy), with the suggested relabelling."
+- (2026-12-01, reviewer's decisions) 4) Swapped labels: "Scans with fewer than 3 raters are only flagged" → "When
+  the positions of the labels (anatomy) give the same relabelling on both sides, the delineation is relabelled, with
+  fewer than 3 usable raters or when the consensus agrees but is too weak; otherwise only flagged."
+- (2026-12-01) 1) More than 9 nuclei: "If it is a real nucleus, it is only flagged" → "If it is a real nucleus whose
+  position gives the same missing nucleus on both sides, it is renumbered; otherwise flagged with a suggestion."
+- (2026-12-01) Missing frames, incomplete and shifted delineations stay flag only (reviewer): no automatic fill or
+  shift, nothing is drawn that the rater did not draw.
 - (2026-11-30) 5) Missing frame: "A gap counts only if the other raters draw that nucleus on the empty slice" →
   "A gap counts when both parts around it have at least 3 voxels, along any axis (flag only)" (the peer rule did not
   match the reviewer's decisions).
@@ -421,3 +425,13 @@ mean Dice 0.79, whole-thalamus 0.88, 10 masks < 0.5, 2 scans not converged.
   now also flags an L3 side smaller than half of the others' median (or of the typical 990 voxels without others),
   and a coverage below 20 % is skipped only when the delineation is flagged shifted. Benchmark unchanged on the
   review (run `step4-l3-size`), whole data 70 → 74 delineations flagged incomplete.
+- 2026-12-01 — Automatic fixes for the flags that need no manual step (reviewer's decisions): `swapped_labels`
+  relabels from a clear anatomy (same on both sides), with fewer usable raters or when the consensus agrees but is too
+  weak; `extra_nuclei` renumbers a real extra nucleus when its position is unambiguous. Missing frames, incomplete
+  and shifted stay flag only. Benchmark unchanged on the review (`step4-auto-fixes`); newly fixed among the reviewed
+  delineations: the reviewer's swaps C_015_2_9_4, C_017_1_3_1, C_021_1_3_1, C_023_2_10_2, C_027_2_11_5, and the
+  anatomy swaps C_001_1_1_3, C_003_1_1_3, C_011_2_9_4.
+  Real data rebuilt with these fixes (2026-12-01; 2nd run of `fix_problems.py`: table identical): swaps relabelled
+  86 (55 by the consensus, 31 by a clear anatomy, 17 of them with the consensus agreeing), 8 still flag only; real
+  extra nuclei renumbered 3, 6 still flagged; 13 deleted. STAPLE: **45** references (was 43), 132 delineations left
+  out (was 148).
