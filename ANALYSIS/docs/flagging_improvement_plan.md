@@ -290,3 +290,7 @@ and export the review as CSV into `RESULTS/error_report/` (`review_viewer_<date>
 added to what is learnt; then the rules are adjusted and `flag_benchmark.py` rerun. The viewer must show the new
 flags: the pipeline has to be rerun on `DATA/` first (`build_clean_data.py`, `fix_problems.py`, `staple.py`,
 `viewer/build_viewer.py`).
+
+**Step 4 answers so far:** C_001_1_1_2, L3 left too small (239 voxels vs ~1,000), not flagged → rule (c) added to
+`incomplete` (L3 smaller than half of the others' median, or of the typical L3 side without others). Benchmark
+unchanged on the review; 74 delineations flagged incomplete on the whole data (70 before).

@@ -2,7 +2,7 @@
 
 Scans of DELINEATION_CLEAN with at least 3 clean delineations (67 scans have fewer). 148 delineations are not clean (a problem still flagged) and are left out (list at the end). Dice = agreement of a rater with the STAPLE reference of the same scan; values: median [Q1–Q3].
 
-**Problems of fix_problems.py when this ran:** shifted_scan: run, 8 flagged (8 still flagged); swapped_labels: run, 93 flagged (42 still flagged); extra_nuclei: run, 8 flagged (7 still flagged); missing_nuclei: run, 17 flagged (4 still flagged); far_points: run, 115 flagged; stray_points: run, 90 flagged; missing_frames: run, 94 flagged (94 still flagged); incomplete: run, 70 flagged (70 still flagged); lr_flip: not run; stopped_halfway: not run.
+**Problems of fix_problems.py when this ran:** shifted_scan: run, 8 flagged (8 still flagged); swapped_labels: run, 93 flagged (42 still flagged); extra_nuclei: run, 8 flagged (7 still flagged); missing_nuclei: run, 17 flagged (4 still flagged); far_points: run, 115 flagged; stray_points: run, 90 flagged; missing_frames: run, 94 flagged (94 still flagged); incomplete: run, 74 flagged (74 still flagged); lr_flip: not run; stopped_halfway: not run.
 
 ## Overview
 
@@ -76,7 +76,7 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 
 | scan | rater | problems still flagged |
 |---|---|---|
-| C_001_1 | 1_2 | missing_frames |
+| C_001_1 | 1_2 | missing_frames, incomplete |
 | C_001_1 | 1_3 | swapped_labels |
 | C_001_2 | 1_1 | shifted_scan |
 | C_001_2 | 7_2 | missing_frames, incomplete |
@@ -100,7 +100,7 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | C_008_2 | 8_7 | incomplete |
 | C_009_1 | 9_1 | shifted_scan |
 | C_009_2 | 9_3 | incomplete |
-| C_009_2 | 9_4 | swapped_labels, extra_nuclei, missing_frames |
+| C_009_2 | 9_4 | swapped_labels, extra_nuclei, missing_frames, incomplete |
 | C_011_2 | 9_2 | swapped_labels, missing_frames |
 | C_011_2 | 9_3 | missing_frames, incomplete |
 | C_011_2 | 9_4 | swapped_labels, missing_frames |
@@ -113,7 +113,7 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | C_016_2 | 9_3 | missing_frames |
 | C_017_1 | 3_1 | swapped_labels |
 | C_017_1 | 3_4 | extra_nuclei, missing_nuclei, missing_frames, incomplete |
-| C_017_1 | 16_2 | shifted_scan, missing_frames |
+| C_017_1 | 16_2 | shifted_scan, missing_frames, incomplete |
 | C_017_2 | 9_2 | missing_frames |
 | C_017_2 | 9_3 | incomplete |
 | C_017_2 | 9_4 | missing_frames |
@@ -221,6 +221,6 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | G_016_1 | 15_3 | swapped_labels |
 | G_016_1 | 15_5 | swapped_labels, missing_frames |
 | G_017_1 | 16_1 | missing_frames |
-| G_018_1 | 16_2 | swapped_labels, missing_frames |
+| G_018_1 | 16_2 | swapped_labels, missing_frames, incomplete |
 | G_019_1 | 16_2 | swapped_labels, missing_frames |
 | G_019_1 | 16_3 | incomplete |

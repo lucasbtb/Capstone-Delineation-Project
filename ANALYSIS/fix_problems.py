@@ -679,6 +679,9 @@ COVER_POSITION = 0.20  # ... unless it covers less than this: drawn elsewhere (s
 BOTTOM_SLICES = 3      # ... or when its lowest slice is >= 3 slices above the others' (the inferior part missing)
 BOTTOM_ALONE = 2       # without others: lowest slice >= 2 above the lowest slices of L2 and L8 (normally level)
 ONE_SIDE_VOXELS = 10   # a nucleus with fewer voxels on one side is not drawn on that side
+L3_SMALL = 0.5         # an L3 side smaller than half of the reference size is incomplete (reviewer, step 4: C_001_1_1_2,
+                       # 239 voxels against ~1,000), the reference being the median of the others on that side, or
+L3_TYPICAL_VOXELS = 990  # without others the typical L3 side (median of the 790 sides of the data, 2026-11-30)
 
 
 def _bottom(mask):
@@ -691,7 +694,9 @@ def incomplete(d, no_changes=False):
     of C_031_2_11_7). (b) L3 drawn partially (reviewer: its inferior part missing, 9 of 11 cases): with at least 2
     other raters (without the shifted ones), per side, L3 covers less than 65 % (and at least 20 %) of the region where
     more than half of them draw L3, or its lowest slice is >= 3 slices above theirs; without, its lowest slice is >= 2
-    slices above those of L2 and L8 of the same delineation."""
+    slices above those of L2 and L8 of the same delineation. (c) L3 much too small: an L3 side smaller than half of the
+    median of the others on that side (with at least 1 other), or of the typical L3 side without others (works even
+    when there are not enough raters to compare)."""
     data = d.data
     labels = get_labels(data)
     if not labels:
@@ -706,6 +711,19 @@ def incomplete(d, no_changes=False):
                 found.append(f"label {label} {s}: not drawn ({n[s]} voxels, {n[other]} on the other side)")
     if L3 in labels:
         others = _peer_arrays(d)
+        small = set()
+        for s, h in halves.items():  # (c) much too small, against the others or the typical size
+            mine = int(((sub == L3) & h).sum())
+            if mine < ONE_SIDE_VOXELS:
+                continue  # not drawn on that side: (a)
+            if others:
+                ref = float(np.median([((o == L3) & _sides(o)[s]).sum() for o in others]))
+                what = f"median of the {len(others)} other{'s' if len(others) > 1 else ''}"
+            else:
+                ref, what = float(L3_TYPICAL_VOXELS), "typical L3 side"
+            if ref and mine < L3_SMALL * ref:
+                small.add(s)
+                found.append(f"label 3 {s}: too small ({mine} voxels, {what}: {ref:.0f})")
         if len(others) + 1 >= MIN_RATERS:
             box = _box(data, *others)
             mine_all, subs = data[box], [o[box] for o in others]
@@ -719,11 +737,15 @@ def incomplete(d, no_changes=False):
                     continue
                 cover = (mine & ref).sum() / ref.sum()
                 bottom = _bottom(mine) - _bottom(ref)
-                if cover >= COVER_POSITION and (cover < COVER_MIN or bottom >= BOTTOM_SLICES):
+                if s in small or (cover < COVER_POSITION and d.is_flagged("shifted_scan")):
+                    continue  # already flagged too small / drawn elsewhere (a position problem: shifted_scan)
+                if cover < COVER_MIN or bottom >= BOTTOM_SLICES:
                     found.append(f"label 3 {s}: covers {cover:.0%} of the others' L3, lowest slice {bottom:+.0f} "
                                  f"vs theirs")
         else:
             for s, h in halves.items():
+                if s in small:
+                    continue
                 masks = {l: (sub == l) & h for l in (L3, 2, 8)}
                 if any(m.sum() < ONE_SIDE_VOXELS for m in masks.values()):
                     continue
