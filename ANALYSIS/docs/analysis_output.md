@@ -32,7 +32,7 @@ delineation_explorer/   opens any .nii / .nii.gz in a local page (independent of
 | `staple.py` | STAPLE reference delineation per scan (~10 s) |
 | `explore_delineations.ipynb` | Notebook summarising `delineations.csv` with charts: delineations by type and session, raters per scan (STAPLE threshold), sessions per subject, per group / rater, problems flagged, what the cleaning did. Read-only |
 | `helpers.py` | Shared helpers: reading files whatever their format, reading names, Dice, reorientation |
-| `fix_problems.py` | Further problems: one function per problem, flags each delineation and fixes it in place (~3 min, mostly `stray_points`) |
+| `fix_problems.py` | Further problems: one function per problem, flags each delineation and fixes it in place (~16 min on the whole data, ~6.5 min for a rerun) |
 | `tests/test_rerun.py` | Checks on a synthetic scan (temporary folder, never `DATA/`) that a 2nd run of `fix_problems.py` changes nothing and keeps the fix history (~5 s) |
 | `viewer/` | Web page comparing the raters of a scan with each other and with the STAPLE reference, showing the `fix_problems.py` flags; a **before / after page** showing what `fix_problems.py` changed in each file; a CSV reader (`docs/viewer.md`) |
 | `delineation_explorer/` | Web page to open any delineation files (`delineation_explorer/delineation_explorer.md`) |
@@ -109,20 +109,20 @@ Works on `DATA/DELINEATION_CLEAN` and its `delineations.csv`.
 
 | Instruction | Implementation |
 |---|---|
-| One function per problem in `fix_problems.py` | 9 functions, one per listed problem, all `problem(d, no_changes=False) -> (flag, fix)` |
+| One function per problem in `fix_problems.py` | 10 functions (problems 1 and 2 are separate: `extra_nuclei`, `missing_nuclei`), all `problem(d, no_changes=False) -> (flag, fix)` |
 | Iterates over all the delineations in `delineations.csv` | `run_problem(name, table)` calls the function on every row (skipping files already deleted by an earlier fix) |
-| Adds `<problem>_flag` and `<problem>_fix` columns | e.g. `nuclei_flag` (True / False) and `nuclei_fix` (standardised text: `deleted: missing 9`, or `not fixed (no_changes): missing 9`; empty if nothing to do) |
+| Adds `<problem>_flag` and `<problem>_fix` columns | e.g. `missing_nuclei_flag` (True / False) and `missing_nuclei_fix` (standardised text: `deleted: missing 9 (8 nuclei)`, or `not fixed (no_changes): missing 9 (8 nuclei)`; empty if nothing to do) |
 | Unless `no_changes=True`, fixes the delineation IN PLACE | `d.save(voxels)` rewrites the file (same grid, header, type; written then renamed), `d.delete()` removes it. Not in the instructions: before the **first** change or deletion of a file, both copy it to `DATA/DELINEATION_BEFORE_FIX/<scan>/<same name>` (`keep_original`). A copy is never overwritten (a rerun or a 2nd fix keeps the state of `build_clean_data.py`); `build_clean_data.py` empties the folder. Used by the viewer's before / after page to check the fixes |
 | Saving the CSV and the files at the same time | The table is saved right after every file a fix changes, and at the end of each problem |
 | All problem functions are idempotent | Running a problem twice gives the same result as once, files **and** table: the functions find nothing new on fixed files, and `run_problem` keeps what earlier runs recorded (`merge_history`, see "Things to worry about" 9). Test: `python ANALYSIS/tests/test_rerun.py`. New problems must keep this property, e.g. a fix must not apply again to an already fixed file |
-| Problem functions can call helpers | They use `helpers.py` (`load`, `get_labels`…); `d.peers()` gives the other raters of the same scan |
+| Problem functions can call helpers | They use `helpers.py` (`load`, `get_labels`…); `d.peers()` gives the other raters of the same scan, `d.usable_peers()` the same without those flagged shifted |
 | A main function runs every other function | `main()` runs every problem; problems not implemented yet are reported and skipped |
 | Every function can run on a single delineation | `--delineation C_001_1_3_2` (name or index); in Python, `run_problem(name, table, [index])` or `problem(Delineation(table, index))` |
 
 ```
 python ANALYSIS/fix_problems.py                              # every implemented problem, fixing
 python ANALYSIS/fix_problems.py --no-changes                 # only flag
-python ANALYSIS/fix_problems.py --problem nuclei             # one problem
+python ANALYSIS/fix_problems.py --problem stray_points       # one problem
 python ANALYSIS/fix_problems.py --delineation C_001_1_3_2    # one delineation
 ```
 
@@ -131,19 +131,38 @@ the problem columns: rerun `fix_problems.py` after it.
 
 ### Problems
 
-| # | Problem (instructions) | Function | Status |
-|---|---|---|---|
-| 1 | Do not keep files with more or fewer nuclei | `nuclei` | **Done.** Flags a mask whose labels are not exactly 1–9 (missing, extra, empty). Fix: the file is **deleted**, its row stays with the reason. On the current data: **23 delineations** (e.g. `missing 9`, `extra 10`, `missing 7; extra 12 13`); 385 remain. **Planned:** split into `extra_nuclei` (outliers removed, real nuclei left to `swapped_labels`) and `missing_nuclei` (deleted, missing nuclei listed), see `flagging_improvement_plan.md` |
-| 2 | Check the left-right orientation | `lr_flip` | Not implemented. Header orientation is already handled by `build_clean_data.py`. A test that mirrored masks matching the other raters better was tried and removed: the only file it flagged (16i SUBC002_ses2) looks like a wrong scan |
-| 3 | Stray points | `stray_points` | **Done.** For each label, the connected pieces (26-connectivity) are found; the **2 largest** are the main structure (each nucleus is drawn in both hemispheres, so one piece per side). Any other piece farther than **5 mm** (`STRAY_MARGIN_MM`) from them is stray. Fix: the stray voxels are **set to 0**, the file is rewritten in place. Fix text: `fixed: 231 voxels removed (label 4: 3 pieces, 231 voxels)`. On the current data (after problem 1): **143 of 383 delineations**, 2,493 voxels removed in total (median 3 per file, max 822 on `C_003_2_16_2`, a probable wrong scan). Idempotent (checked: 143 flagged, then 0). ~2 min 40 s |
-| 4 | Incomplete delineation | `incomplete` | Not implemented. The viewer flags abnormal volumes (< 50 % or > 200 % of the median) |
-| 5 | Swapped labels | `swapped_labels` | **Done (Pia, 2026-11-25), runs first.** Each label (also 10–13, 35…) is matched to the nucleus of the majority vote of the other raters of the scan that it overlaps most; relabelled when the Dice is > 0.5 (or, for labels that trade places, mean ≥ 0.5 and none < 0.3), otherwise flagged; scans with < 3 raters only flagged. Mix-ups concern nuclei 7, 8, 9 almost only. Known weaknesses (per-label matching → refused merges, consensus from unfixed peers, order dependence, thresholds beyond the instructions), not improved yet |
-| 6 | Points placed far from the nuclei by mistake | `far_points` | Not implemented. Close to problem 3 |
-| 7 | Rater stopped halfway | `stopped_halfway` | Not implemented. Close to problem 4 |
-| 8 | Missing frames (instructions: problem 6) | `missing_frames` | **Done (flag only).** The delineation is read as 2D slices along each of the 3 axes (x = sagittal, y = coronal, z = axial). For each label and each side (left / right nucleus, side of a piece = side of its centre relative to the left-right centre of the delineation, as in the viewer), an empty slice with drawn slices before and after it is a missing frame, **if the parts before and after the gap both have at least 20 voxels** (`MIN_PART_VOXELS`: a nucleus cut in two by a forgotten slice, not a speck next to it); consecutive empty slices are reported as one gap. **No fix** (the instructions define none): no file is changed, whatever `no_changes`. Fix text lists the spots in voxel coordinates: `flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)`. On the current data, after problems 1 and 3 (simulated in memory, real data not modified): **25 of 385 delineations**, 37 gaps (1 slice: 30, 2 slices: 7; axis z: 29, y: 6, x: 2), almost all on label 3 and concentrated on a few raters (7_2: 12 gaps, 14_6: 10, 4_4: 5, 16_2: 4), consistent with a drawing habit. Without the 20-voxel minimum: 138 files, 283 gaps, half of them with ≤ 3 voxels on one side (rejected, see "Things to worry about" 12). Idempotent (flag only). ~0.2 s per file |
-| 9 | Shifted delineation / wrong scan | `shifted_scan` | Not implemented. Known suspects: 16i SUBC002–004_ses2 (look like SUBG002–004_ses2), headers with a different origin (6j, 9b, 10j, 7c) |
+The rules were rewritten on 2026-11-30 to reproduce the manual review made in the viewer
+(`flagging_improvement_plan.md`: rules learnt in section 7, reviewer's decisions in section 4). Run order =
+`PROBLEMS`: `shifted_scan`, `swapped_labels`, `extra_nuclei`, `missing_nuclei`, `far_points`, `stray_points`,
+`missing_frames`, `incomplete` (then `lr_flip`, `stopped_halfway`, not implemented). "The others" = the other raters
+of the scan, without those flagged shifted and those `missing_nuclei` will delete (fewer than 9 nuclei in total).
+Scores against the review: `RESULTS/flag_benchmark/` (section 6 of the plan; `python ANALYSIS/flag_benchmark.py`).
 
-The detection parameters of the old instructions (distance to the main block, piece size, number of pieces; centre vs median, mean Dice) are not used yet, except the distance (5 mm margin of `stray_points`).
+**Several passes.** The problems use the other raters of the scan, which a later problem of the same pass may fix
+or delete (e.g. a peer relabelled after the delineation was compared with it). `main()` therefore runs every
+problem again on the scans where a file changed, until nothing changes (at most 3 passes), so that a second run of
+`fix_problems.py` changes neither the files nor the table (instructions: idempotent). Checked on the reviewed scans
+and on all 408 delineations (2 runs, table, files and log identical) and by `tests/test_rerun.py`. Duration on the
+whole data: ~16 min for a first run (pass 2 on 372 delineations: most scans have a far / stray voxel removed),
+~6.5 min for a rerun.
+
+| # | Problem (instructions) | Function | Rule and fix |
+|---|---|---|---|
+| 1 | More than 9 nuclei | `extra_nuclei` | Labels outside 1–9 still there after `swapped_labels`. **Outlier** (< 50 voxels, or every piece > 5 mm from the nuclei 1–9) → the label is set to 0 and the delineation goes on. **Real nucleus** → flag only, never removed nor renumbered, with the nucleus its position suggests (anatomy, one-to-one with the other labels): `not fixed (real nucleus, check by hand): label 10 (1143 vox) suggested 8 (missing)` |
+| 2 | Fewer than 9 nuclei | `missing_nuclei` | Counted **in total**: nuclei 1–9 drawn + real extra labels. < 9 → the file is **deleted**: `deleted: missing 7 8 (7 nuclei)`, `deleted: empty mask`. ≥ 9 with some of 1–9 numbered differently → flag only (see `extra_nuclei`) |
+| – (old list) | Left-right orientation | `lr_flip` | Not implemented (no case in the review). A mirrored-mask test was tried and removed: its only flag was a wrong scan |
+| 3 | Stray points | `stray_points` | For each label and side (side of a piece = side of its centre), the largest piece is the block; another piece **> 3 mm** from it (viewer's "isolated") is stray, **unless** at least half of it lies where more than half of the others draw a nucleus (inside the thalamus: the reviewer rejected those) or it has ≥ 50 voxels within 5 mm (a nucleus cut by a gap). Fix: set to 0. `fixed: 12 voxels removed (label 3 L: 1 piece, 12 voxels)` |
+| 6 | Incomplete delineation | `incomplete` | Flag only. (a) A nucleus drawn on **one side only** (< 10 voxels on a side). (b) **L3 drawn partially** (reviewer: its inferior part missing): with ≥ 2 others, per side, L3 covers < 65 % (and ≥ 20 %) of the others' majority L3, or its lowest slice is ≥ 3 slices above theirs; without, its lowest slice is ≥ 2 slices above those of L2 and L8 of the same delineation. Only L3 is checked for partial drawing (reviewer's decision) |
+| 4 | Swapped labels | `swapped_labels` | Consensus = majority of the others, also without those whose labels the **anatomy** puts in each other's place. With ≥ 2 such others: labels (also 10–13, 35…) assigned **one-to-one** to the consensus nuclei (best total Dice); a label assigned elsewhere with Dice ≥ 0.2 and better than its own has moved; relabelled when Dice > 0.5 (labels trading places together: mean ≥ 0.5, none < 0.3), otherwise flagged. With fewer: flagged only when the anatomy says so, with the suggested relabelling, never relabelled from anatomy alone. A shifted delineation is not checked. Anatomy = typical position of each label relative to the centre of its side (`ANATOMY`, learnt from the 425 delineations; recompute with `flag_benchmark.py --anatomy`) |
+| – (old list; reviewer) | Points far from the nuclei | `far_points` | The main structure grows from the largest piece of the whole mask on each side, taking every piece within 10 mm, again and again; the pieces left (> 10 mm from everything, the viewer's "outside the frame") are set to 0. Runs before `stray_points` |
+| 7 | Rater stopped halfway | `stopped_halfway` | Not implemented (no case in the review; close to problem 4) |
+| 5 | Missing frames | `missing_frames` | Flag only. Per label and side, an empty slice between drawn slices along x, y or z, both parts having **≥ 3 voxels** (reviewer: every gap with a 1-voxel part rejected; ≥ 3 voxels on any axis catches 27/29 confirmed gaps, 10/22 rejected also flagged). `flag only: 2 gaps (label 4 R: z 87; label 7 L: y 120-121)` |
+| 8 | Shifted delineation / wrong scan | `shifted_scan` | Flag only, runs first. Whole mask vs the region where at least half of the others draw a nucleus: Dice < 0.3 (reviewer's shifted ones 0.01–0.29, the others ≥ 0.6). With a single other rater, both are flagged (which one is shifted cannot be told: subjects differ by up to 27 mm in the grid) |
+
+**Blocking problems** (`BLOCKING`, read by `staple.py` through `still_flagged(row)`): `shifted_scan`, `swapped_labels`
+(not fixed), `extra_nuclei` (real nucleus), `missing_nuclei` (numbered outside 1–9), `missing_frames`, `incomplete`.
+A delineation with one of them still flagged (a current status in the `_fix` text, not only an earlier action) is
+not clean and is left out of STAPLE.
 
 ---
 
@@ -151,12 +170,12 @@ The detection parameters of the old instructions (distance to the main block, pi
 
 | Instruction | Implementation |
 |---|---|
-| For each scan with three or more delineations | 83 of the 110 scans before `fix_problems.py`, 78 after it (problem 1 leaves 5 more scans with fewer than 3 raters) |
-| Takes the clean delineations | Reads `DATA/DELINEATION_CLEAN/delineations.csv`, skipping rows whose file was deleted by `fix_problems.py` |
+| For each scan with three or more **clean** delineations | Only clean delineations count (instructions, 2026-11-30): a delineation on which a blocking problem is still flagged (`fix_problems.still_flagged`: shifted, swapped labels not fixed, real extra nuclei, missing frames, incomplete) is left out, and listed at the end of the report. With the new rules (whole data, temporary run of 2026-11-30): 160 of the 395 delineations kept are not clean, **39 of the 110 scans** have ≥ 3 clean delineations (79 have ≥ 3 delineations). See "Things to worry about" 17 |
+| Takes the clean delineations | Reads `DATA/DELINEATION_CLEAN/delineations.csv`, skipping rows whose file was deleted by `fix_problems.py` and the delineations that are not clean (above) |
 | Applies STAPLE → reference delineations | Multi-label STAPLE (Warfield et al. 2004), in numpy. Estimates at the same time the most probable delineation and each rater's reliability, so an unreliable rater weighs less than in a majority vote |
 | Saves them in `DATA/STAPLE` | `DATA/STAPLE/<scan>_staple.nii.gz`, e.g. `C_001_1_staple.nii.gz` (labels 0–9, same grid as the masks) |
 | Report with statistics | `RESULTS/staple_report.md` (overview, agreement per nucleus, scans and masks with the least agreement), plus `staple_report_raters.csv` (per mask: Dice per nucleus, STAPLE sensitivity, volume) and `staple_report_scans.csv` (per scan: convergence, reference volumes, unanimous / uncertain voxels, weakest rater) |
-| A line on the problems run or not when `staple.py` ran | First line of the report, read from the `<problem>_flag` / `_fix` columns of `delineations.csv`: for each of the 9 problems, *not run*, *flagged only (no_changes)* or *fixed*, with the number flagged. E.g. `nuclei: fixed, 23 flagged; lr_flip: not run; …` |
+| A line on the problems run or not when `staple.py` ran | First line of the report, read from the `<problem>_flag` / `_fix` columns of `delineations.csv`: for each problem, *not run* or *run* (*with no_changes*), the number flagged and how many are still flagged. E.g. `missing_frames: run, 94 flagged (94 still flagged); lr_flip: not run; …` |
 
 How it is made fast and safe: voxels with exactly the same votes are grouped and computed once (identical
 result, ~1 s for a 9-rater scan); scans run in parallel; each finished scan is saved immediately, and
@@ -172,11 +191,11 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
 ## Things to worry about
 
 1. **Wrong scans are in the clean data.** 16i's SUBC002–004_ses2 (now raters `16_2`) very likely delineate
-   SUBG002–004_ses2. They are copied into `DELINEATION_CLEAN` and used by STAPLE (16i on C_002_2: mean Dice 0.17).
-   STAPLE gives them little weight, but they should be moved or excluded once confirmed.
-2. **Problem 1 deletes masks that could be saved.** Of the 23 deleted delineations, many only have nuclei 7–9
-   renumbered (labels 10–13, 35): a relabelling (problem 5) would keep them. Swapped labels that still use 1–9
-   are not detected at all and remain in STAPLE, where they count as disagreements.
+   SUBG002–004_ses2. Since 2026-11-30 `shifted_scan` flags them (with C_001_2_1_1 and C_009_1_9_1, confirmed by the
+   reviewer) and STAPLE leaves them out, but the files stay in `DELINEATION_CLEAN`: to move once confirmed.
+2. **Solved (2026-11-30): deleting masks that could be saved.** `nuclei` is split: an extra label that is a real
+   nucleus is flagged (with the nucleus its position suggests), not deleted; a file is deleted only when it has fewer
+   than 9 nuclei **in total** (13 on the whole data). The real extra nuclei (6) wait for a correction by hand.
 3. **3 scans did not converge in STAPLE** within 1000 iterations (C_009_1, C_017_1, C_025_2; mean Dice 0.51–0.71).
    Their reference is less reliable; see `converged` in `staple_report_scans.csv`. (A minimum of 2 raters was
    tried and dropped: with 2 raters STAPLE cannot tell which one is more reliable and never converges.)
@@ -209,13 +228,16 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
    `RESULTS/fix_problems_log.csv` (time, problem, index, delineation, fix), reset by `build_clean_data.py`.
    Checked by `python ANALYSIS/tests/test_rerun.py` (synthetic scan: 2nd run leaves the CSV, the files and the log
    byte-identical) and on a full copy of the real data (see decision history).
-10. **Stray points: pieces 2–5 mm away are kept on purpose.** A 2 mm margin was tried first: it removed real parts of
+10. **Stray points (history; rule changed on 2026-11-30, see the problem table: 3 mm, unless inside the thalamus
+   drawn by the others or a large piece within 5 mm).** Before: pieces 2–5 mm away kept on purpose. A 2 mm margin was tried first: it removed real parts of
    nuclei, e.g. pieces of 50–100 voxels 3 mm below the nucleus on both sides (C_001_2 rater 7_2, G_008_1 rater 14_6),
    i.e. a nucleus cut by 1–2 empty slices. These gaps are problem 8 (missing frames). Margins and their effect:
    2 mm → 246 files / 4,688 voxels, 3 mm → 175 / 3,107, 5 mm → 152 / 2,621, 7 mm → 144 / 2,536 (before problem 1).
    Beyond 5 mm the removed pieces are 7–70 mm away and mostly 1–2 voxels. A nucleus drawn on one side only would keep
    its 2nd largest piece even if it is stray (rule "2 largest pieces", chosen over a minimum size).
-12. **`missing_frames`: the 20-voxel minimum is what makes it mean "forgotten slice".** The first version flagged any
+12. **`missing_frames` (history; since 2026-11-30 the minimum is 3 voxels, the reviewer's choice: every gap with a
+   1-voxel part was rejected, ≥ 3 voxels catches 27/29 confirmed gaps but also flags 10/22 rejected ones).** Before:
+   the 20-voxel minimum made it mean "forgotten slice". The first version flagged any
    empty slice between drawn parts: 138 of 385 files. Most were specks of 1–3 voxels lying 1–2 slices beyond the edge
    of a nucleus (inside the 5 mm margin of `stray_points`, so not removed by it). Smaller part around the gap ≥ 1 voxel:
    138 files, ≥ 5: 70, ≥ 10: 42, **≥ 20: 25** (chosen), ≥ 50: 19, ≥ 100: 6. A forgotten slice at the very tip of a
@@ -233,13 +255,34 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
    files), not with the current `DELINEATION_CLEAN`. Compared with it, today's algorithms miss most confirmed gaps
    (`missing_frames` 3/29), every incomplete L3 (inferior Pulvinar not drawn), the shifted 16_2 and 5 of 11 swaps.
    Numbers and plan: `ANALYSIS/docs/flagging_improvement_plan.md`.
-16. **`nuclei` deletes delineations whose extra labels are real nuclei.** 18 of the 20 extra labels are full
-   bilateral nuclei with a wrong number (usually replacing a missing one); only 2 are specks. Planned split, see 15.
+16. **Solved (2026-11-30): `nuclei` deleted delineations whose extra labels are real nuclei** (18 of the 20 extra
+   labels). See 2.
+17. **STAPLE now covers far fewer scans.** With the reviewer's rule (STAPLE only from ≥ 3 clean delineations), only
+   39 of the 110 scans keep a reference (79 before): 94 delineations are left out for missing frames (flag only, the
+   rule flags 10/22 gaps the reviewer rejected), 88 for incomplete L3, 40 for swapped labels not fixed. They come
+   back once corrected by hand and `fix_problems.py` rerun. To decide whether missing frames should block STAPLE.
+18. **The rules are learnt from 120 delineations seen by one reviewer** (34 scans, C only). On the other scans they
+   flag: 66 incomplete L3 (the coverage threshold is close to normal variation), 22 swaps from anatomy alone (scans
+   with < 3 usable raters), 94 delineations with gaps. Step 4 of the plan (a sample reviewed in the viewer) checks
+   them. `ANATOMY` (typical positions) is learnt from the data itself: if a group systematically swaps 7 and 9, the
+   template still follows the majority, but it should be relearnt (`flag_benchmark.py --anatomy`) after big changes.
+19. **L3 is "yellow" in the viewer, not necessarily the Pulvinar.** The positions learnt for `ANATOMY` (label 4 is
+   the largest and most posterior) suggest that the label ↔ nucleus names of `colors.md` may not match (see 4). The
+   rules only use label numbers.
 11. **Old files left in `RESULTS/`**: `01_inventory.csv`, `02_easy_clean.csv` (from deleted scripts, with local changes)
    and `02_new_delineations.csv`, `02_new_subjects.csv` (from the old `02_new_clean.py`). Nothing reads them; they
    could not be deleted automatically and are left for you to remove.
 
 ## Suggested changes to `analysis_instructions.md`
+- (2026-11-30, from the reviewer's later decisions) 4) Swapped labels: "Scans with fewer than 3 raters are only
+  flagged" → "With fewer than 3 usable raters (shifted or swapped raters do not count), the delineation is flagged
+  only when the positions of its labels say they are swapped (anatomy), with the suggested relabelling."
+- (2026-11-30) 5) Missing frame: "A gap counts only if the other raters draw that nucleus on the empty slice" →
+  "A gap counts when both parts around it have at least 3 voxels, along any axis (flag only)" (the peer rule did not
+  match the reviewer's decisions).
+- (2026-11-30) 8) Shifted: "overlaps the other raters poorly on every nucleus" → "the whole mask overlaps the region
+  drawn by at least half of the other raters with a Dice below 0.3 (with only 2 raters, both are flagged)".
+- (2026-11-30) Add `far_points` (pieces > 10 mm from the thalamus, removed) to the problems list, or merge it with 3).
 - The "Problems" list of "Further problems" and the "Definition précise des problèmes" section are still in French.
 - Decide what to do with known wrong scans (16i SUBC002–004_ses2).
 - Problems 3 / 6 and 4 / 7 overlap (stray points vs points far from the nuclei; incomplete vs stopped halfway):
@@ -355,3 +398,11 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   (anatomy) even without other raters; shifted = whole mask overlapping the others with Dice < 0.3; rejected
   fragments lie inside the thalamus; gaps: no measure separates the decisions, rule chosen by the reviewer
   (≥ 3 voxels, any axis). The benchmark now also reads the reviewer's answers (re-typed and implied items).
+- 2026-11-30 — Step 3 of the flagging plan: the problems of `fix_problems.py` rewritten from the learnt rules
+  (problem table above): `shifted_scan`, `extra_nuclei` / `missing_nuclei` (split of `nuclei`), `far_points`,
+  `incomplete` new; `swapped_labels` (one-to-one matching, anatomy, consensus without shifted / swapped / deleted
+  raters), `stray_points` (3 mm + inside-the-thalamus rule), `missing_frames` (3 voxels) changed; `main()` runs
+  extra passes on the scans where a file changed (idempotence, found by a review agent: 3 rows changed on a 2nd run
+  of the whole data before). `staple.py` uses only clean delineations (`still_flagged`). Benchmark on the reviewed
+  scans: far 27/27, gap 27/29 (8/22 rejected flagged), incomplete 11/11, shifted 4/4, stray 64/67 (4/7 rejected
+  flagged), swapped 15/15, deletions: only the empty mask; 71/78 confirmed abnormal volumes explained by a flag.

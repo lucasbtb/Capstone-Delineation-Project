@@ -70,7 +70,7 @@ def compare(before, after):
         coords = np.argwhere(union)
         lo = np.maximum(coords.min(0) - MARGIN, 0)
         hi = np.minimum(coords.max(0) + 1 + MARGIN, before.shape)
-    else:  # empty mask (e.g. deleted by `nuclei`: 'empty mask'): nothing changed, show the whole volume
+    else:  # empty mask (e.g. deleted by `missing_nuclei`: 'empty mask'): nothing changed, show the whole volume
         lo, hi = np.zeros(3, int), np.array(before.shape)
     box = tuple(slice(a, b) for a, b in zip(lo, hi))
     b, a = before[box], after[box]

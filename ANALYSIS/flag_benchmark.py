@@ -24,7 +24,9 @@ Outputs, in RESULTS/flag_benchmark/:
   <run>/report.md        the scores, then every miss, every rejected item flagged, every flag on nothing marked
   <run>/items.csv        every reviewer item: decision, caught or not, by which problem, with which fix text
   <run>/flags.csv        delineations.csv of the temporary run (all flag / fix columns)
-Usage: python ANALYSIS/flag_benchmark.py [--name LABEL] [--scans all]   (~1 min for the reviewed scans)
+Usage: python ANALYSIS/flag_benchmark.py [--name LABEL] [--scans all]   (~2 min for the reviewed scans)
+       python ANALYSIS/flag_benchmark.py --anatomy    prints fix_problems.ANATOMY recomputed from the files of
+                                                      DATA/DELINEATION_CLEAN (to paste in fix_problems.py)
 """
 
 import argparse
@@ -66,7 +68,7 @@ TYPES = {
 CATCHERS = {
     "stray": ["stray_points", "far_points"], "far": ["far_points", "stray_points"], "gap": ["missing_frames"],
     "incomplete": ["incomplete"], "swapped": ["swapped_labels"], "shifted": ["shifted_scan"],
-    "nuclei": ["nuclei", "extra_nuclei", "missing_nuclei"], "lr_flip": ["lr_flip"], "other": [], "volume": [],
+    "nuclei": ["missing_nuclei", "extra_nuclei", "nuclei"], "lr_flip": ["lr_flip"], "other": [], "volume": [],
 }
 # Items read differently from their export, on the reviewer's own comment or answer (plan, sections 0 and 4):
 # (delineation, type) -> new values. type None = not an error (left out of the scores); decision = new decision.
@@ -228,8 +230,9 @@ def score(items, result, unseen=()):
             if row["deleted"]:
                 hits = [(p, s) for p in CATCHERS["nuclei"] for s in flag_spots(row, p) if "deleted" in str(row[f"{p}_fix"])]
                 hits = hits or [("deleted", (None,) * 5)]
-        elif row is not None and it.type == "volume":
-            hits = [(p, s) for p in problems for s in flag_spots(row, p, labels=True) if s[0] == it.label]
+        elif row is not None and it.type == "volume":  # explained by a flag naming the label, or by a shift
+            hits = [(p, s) for p in problems for s in flag_spots(row, p, labels=True)
+                    if s[0] == it.label or p == "shifted_scan"]
         elif row is not None:
             hits = [(p, s) for p in CATCHERS.get(it.type, []) for s in flag_spots(row, p) if matches(it, p, s)]
         for p, s in hits:
@@ -341,10 +344,30 @@ def main(name="", scans="reviewed"):
     print(f"\nReport: {(run_dir / 'report.md').relative_to(ROOT)}")
 
 
+def learn_anatomy():
+    """Median position (and spread) of each label 1-9 relative to the centre of its side, over every delineation of
+    DATA/DELINEATION_CLEAN: the ANATOMY table of fix_problems.py."""
+    table = pd.read_csv(fp.TABLE, index_col="index", keep_default_na=False)
+    rows = []
+    for f in table.filepath:
+        if (ROOT / f).exists():
+            data = fp.load(ROOT / f)[2]
+            for side, pos in fp.label_positions(data).items():
+                rows += [(label, *xyz) for label, xyz in pos.items() if label in fp.EXPECTED_LABELS]
+    df = pd.DataFrame(rows, columns=["label", "x", "y", "z"])
+    med, sd = df.groupby("label").median(), df.groupby("label").std()
+    print(f"ANATOMY = {{  # from {table.filepath.map(lambda f: (ROOT / f).exists()).sum()} delineations")
+    for label in med.index:
+        m, s_ = tuple(round(v, 1) for v in med.loc[label]), tuple(round(v, 1) for v in sd.loc[label])
+        print(f"    {label}: ({m}, {s_}),")
+    print("}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Score fix_problems.py against the manual review of the viewer.")
     parser.add_argument("--name", default="", help="label added to the run folder (e.g. 'baseline')")
     parser.add_argument("--scans", choices=["reviewed", "all"], default="reviewed",
                         help="run on the reviewed scans only (default) or on every scan (flags.csv for all)")
+    parser.add_argument("--anatomy", action="store_true", help="print the ANATOMY table recomputed from the data")
     args = parser.parse_args()
-    main(args.name, args.scans)
+    learn_anatomy() if args.anatomy else main(args.name, args.scans)

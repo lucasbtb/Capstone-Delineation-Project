@@ -224,7 +224,8 @@ const labChip = l => `<span class="chip" style="background:${labColor(l)}"></spa
 const REVIEW_KEY = "viewer.review", OLD_NOTES_KEY = "viewer.notes";
 // Error types: the problems of fix_problems.py (analysis_instructions.md), then the viewer checks
 const ERROR_TYPES = {
-  nuclei: "more or fewer nuclei than 1–9", lr_flip: "left-right orientation", stray_points: "stray points",
+  nuclei: "more or fewer nuclei than 1–9", extra_nuclei: "more than 9 nuclei", missing_nuclei: "less than 9 nuclei",
+  lr_flip: "left-right orientation", stray_points: "stray points",
   incomplete: "incomplete delineation", swapped_labels: "swapped labels", far_points: "points far from the nuclei",
   stopped_halfway: "rater stopped halfway", missing_frames: "missing frames (slices)", shifted_scan: "shifted delineation / wrong scan",
   isolated_fragment: "isolated fragment (viewer)", gap: "gap between slices (viewer)", abnormal_volume: "abnormal volume (viewer)",

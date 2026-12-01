@@ -108,7 +108,7 @@ Three views: axial, coronal, sagittal.
 - **STAPLE reference** (first row, white, when `staple.py` was run): drawn like a rater, so the Dice
   compares each rater with the reference. Excluded from the volume medians.
 - **Deleted** rows (name struck through, red ✗ *deleted* badge): files deleted by `fix_problems.py`, with the reason
-  (e.g. `nuclei: deleted: missing 9`). No checkbox: the file no longer exists. Clicking shows its problems; it can be reviewed like the others.
+  (e.g. `missing_nuclei: deleted: missing 9 (8 nuclei)`). No checkbox: the file no longer exists. Clicking shows its problems; it can be reviewed like the others.
 - **Checkbox**: show / hide the delineation. **solo** shows only that one.
 - **Click on the row**: selects it (blue frame) and shows its checks in the *Checks* panel.
 - Each row sums up: red ⚑ = problems flagged by `fix_problems.py` with their fix (green ⚑ = none flagged; the number
@@ -147,12 +147,15 @@ Each delineation carries a **badge**, a text next to it, and the viewer's own ch
 ### a. Problems: the `<problem>_flag` / `<problem>_fix` columns of `delineations.csv`
 
 Written by `fix_problems.py`, one pair of columns per problem function (`analysis_instructions.md`, *Further problems*).
-The viewer reads the list of problems from `fix_problems.PROBLEMS`, so a new problem function appears automatically.
+The viewer reads the list of problems from `fix_problems.PROBLEMS`, so a new problem function appears automatically
+(since 2026-11-30: `shifted_scan`, `extra_nuclei`, `missing_nuclei`, `far_points`, `incomplete`; `nuclei` no longer
+exists, its error type is kept for older tables and exports). The STAPLE layer is computed from the clean
+delineations only (`staple.py`): a scan whose raters are mostly flagged may have no STAPLE row.
 
 | Shown | Meaning |
 |---|---|
 | ⚑ red, `name: fix` | the problem flagged this delineation; the fix text says what was done |
-| ✗ deleted | the fix deleted the file (e.g. `nuclei`): row listed, nothing to draw |
+| ✗ deleted | the fix deleted the file (e.g. `missing_nuclei`): row listed, nothing to draw |
 | ⚑ green | no problem run so far flagged it |
 | *not run* (Checks panel) | the problem's columns are missing: not implemented, or `fix_problems.py` not run |
 
@@ -190,7 +193,8 @@ The *Review* panel of the selected delineation has four parts:
 1. **Reviewed** checkbox: tick it once you have gone through the delineation (date and reviewer name are kept).
    The panel also shows the **final list** size: automatic errors not rejected + errors you added.
 2. **Automatic errors**, one row per error type, label and side (all the fragments of label 3 on the right = one row):
-   - `fix_problems.py`: every problem flagged in `delineations.csv` (e.g. `nuclei: deleted: missing 9`);
+   - `fix_problems.py`: every problem flagged in `delineations.csv` (e.g. `missing_nuclei: deleted: missing 9 (8 nuclei)`,
+     `incomplete: flag only: label 3 L: covers 54% of the others' L3, lowest slice +4 vs theirs`);
    - viewer checks: *isolated fragment*, *gap between slices*, *abnormal volume*, *voxels outside the frame* (§ 5b).
 
    For each: **confirm** (it is an error) or **reject** (not an error: removed from the final list; the row is struck
@@ -266,7 +270,7 @@ itself (no library, no network).
 | Review gone | Another browser, private browsing or cleared cache: the review is in the browser, hence the Excel export |
 | "missing: run build_clean_data.py" when building | `DATA/DELINEATION_CLEAN/delineations.csv` missing: run `build_clean_data.py`, then `fix_problems.py` |
 | Every problem "not run" | `fix_problems.py` not run since the last `build_clean_data.py` (which removes the problem columns) |
-| No STAPLE row | `staple.py` not run, or the scan has fewer than 3 raters |
+| No STAPLE row | `staple.py` not run, or the scan has fewer than 3 clean delineations (problems still flagged: see `RESULTS/staple_report.md`) |
 | "Nothing to draw" | Every delineation of that scan was deleted by `fix_problems.py` (e.g. `G_001_2`) |
 
 ---
@@ -304,4 +308,7 @@ are not listed. To see a file of an older run: rerun `build_clean_data.py` then 
 - `stray_points`: only small far pieces are red; no piece of a real nucleus removed (a red piece close to a nucleus,
   or of 50+ voxels, is suspect).
 - `swapped_labels`: the whole nucleus is white (relabelled) and its colour after matches the other raters.
-- `nuclei` (deleted): "after" is empty; "before" shows why (missing, extra label, unfinished).
+- `missing_nuclei` (deleted): "after" is empty; "before" shows why (fewer than 9 nuclei in total, unfinished).
+- `extra_nuclei`: an outlier label (a few voxels, or far from the nuclei) is gone; a real extra nucleus is never
+  changed (flag only, with a suggested nucleus).
+- `far_points`: only pieces far from the thalamus (> 10 mm) are red.

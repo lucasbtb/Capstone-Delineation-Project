@@ -216,8 +216,9 @@ nuclei or missing frames are left out (stray and far points do not count, they a
 | 0–1 diagnostics (numbers above) | done 2026-11-30, by throw-away scripts (not in the repo) |
 | 1 benchmark script | **done** 2026-11-30: `ANALYSIS/flag_benchmark.py`, baseline in `RESULTS/flag_benchmark/2026-11-30_1839_baseline/` (see 'Benchmark runs') |
 | 2 learn the reviewer's criteria | **done** 2026-11-30: `ANALYSIS/flag_images.py` (contact sheets of every decision, `RESULTS/flag_benchmark/2026-11-30_1839_baseline/images/`), rules in section 7, disagreements answered (section 4) |
-| 3a–3h | not started |
-| 4, 5 | not started |
+| 3 algorithm changes | **done** 2026-11-30 (commit "Step 3"): every rule of section 7 in `fix_problems.py`; reviewed by an independent agent (4 bugs found and fixed: idempotence of `swapped_labels` with peers fixed / deleted later → extra passes in `main()` and peers with < 9 nuclei left out; partial swap fix text; `far_points` seed); `staple.py` clean-only; tests updated. Two changes after learning: L3 coverage threshold 0.65 instead of 0.70 (same 10 reviewer cases, 66 instead of 80 flags on the whole data); `far_points` main structure grown from the largest piece(s) |
+| 4 loop with the reviewer | list prepared (section 8); waiting for the reviewer (needs the real pipeline rerun on `DATA/` to see the flags in the viewer) |
+| 5 integration and docs | done with step 3 (viewer error names, `staple.py`, tests, `analysis_output.md`, `viewer.md`, `questions.md`, `context.md`); to finish after step 4 |
 
 ## 6. Benchmark runs
 
@@ -236,6 +237,15 @@ How the reviewer's decisions are read:
 | Run | far | gap | incomplete | nuclei (rejected deleted) | shifted | stray (rejected flagged) | swapped | volume explained |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-30 baseline | 27/27 | 3/29 | 0/11 | 4/4 deleted | 0/2 | 59/67 (3/7) | 9/10 | 49/78 |
+| 2026-11-30 step2-reference (reviewer's answers read: 15 swaps, 4 shifted, the empty mask to delete) | 27/27 | 3/29 | 0/11 | 1/1 deleted, 3/3 rejected deleted | 0/4 | 59/67 (3/7) | 15/15 | 49/78 |
+| 2026-11-30 **step3-final** | 27/27 | **27/29 (8/22)** | **11/11** | 1/1 deleted, **0/3** rejected deleted | **4/4** | **64/67 (4/7)** | **15/15** | **71/78** |
+
+Flags of step3-final on reviewed delineations where the reviewer marked nothing: `incomplete` 7, `swapped_labels`
+4 (anatomy: C_001_1_1_3, C_003_1_1_3, C_011_2_9_2, C_011_2_9_4), `missing_frames` 4; precision (flags on an error
+/ flags on decided items): far 100 %, shifted 100 %, missing_nuclei 100 %, stray 96 %, swapped 79 %, incomplete 75 %,
+missing_frames 73 %. Whole data (408 delineations, temporary run `step3-all-scans`, before the 0.65 threshold):
+shifted 8, swapped 93 (51 relabelled, 22 anatomy only, 14 Dice too low, 6 would merge), extra_nuclei 8 (6 real),
+missing_nuclei 17 (13 deleted), far 115, stray 90, missing_frames 94, incomplete 88 (66 with 0.65).
 
 Baseline flags on nothing the reviewer marked: 21 `swapped_labels` (12 "only 1–2 raters / empty consensus: check
 manually", 9 others including 3 relabellings 7↔9 the reviewer did not flag: C_017_2_9_4, C_025_2_10_2, C_027_1_4_1),

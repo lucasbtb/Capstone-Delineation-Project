@@ -1,9 +1,12 @@
 """
-staple.py — Reference delineation by STAPLE for each scan delineated by 3 raters or more.
+staple.py — Reference delineation by STAPLE for each scan with 3 clean delineations or more.
 
 Input: DATA/DELINEATION_CLEAN (output of build_clean_data.py, then fix_problems.py), one mask per rater
-and per scan, listed in its delineations.csv. Rows whose file was deleted by fix_problems.py are skipped.
-The report states which fix_problems.py problems had been run (from the <problem>_flag / _fix columns).
+and per scan, listed in its delineations.csv. Only CLEAN delineations are used (instructions, STAPLE): rows whose
+file was deleted by fix_problems.py are skipped, and so are the delineations on which a blocking problem is still
+flagged (fix_problems.still_flagged: shifted, swapped labels not fixed, real extra nuclei, missing frames,
+incomplete; stray and far points do not count, they are fixed). The report lists the delineations left out and
+states which fix_problems.py problems had been run (from the <problem>_flag / _fix columns).
 
 STAPLE (Warfield et al., 2004, multi-label version) estimates at the same time:
   - the most probable "true" delineation (the reference), voxel by voxel;
@@ -123,22 +126,30 @@ def staple(P, counts, K, max_iter=MAX_ITER, tol=TOL):
 
 # ================================================================ reading the masks
 def collect():
-    """Delineations of DELINEATION_CLEAN grouped by scan ('C_001_1'), read from its delineations.csv."""
-    by_scan = defaultdict(list)
+    """Clean delineations of DELINEATION_CLEAN grouped by scan ('C_001_1'), read from its delineations.csv:
+    (by_scan {scan: [entry]}, left_out [{scan, rater, problems}], scans {every scan with a file})."""
+    from fix_problems import still_flagged
+    by_scan, left_out, scans = defaultdict(list), [], set()
     with open(CLEAN / "delineations.csv", newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             if not (ROOT / row["filepath"]).exists():
-                continue  # deleted by fix_problems.py (e.g. wrong number of nuclei)
+                continue  # deleted by fix_problems.py (e.g. fewer than 9 nuclei)
             scan = f"{row['scantype']}_{row['delineationID']}_{row['session']}"
+            scans.add(scan)
+            blocking = still_flagged(row)
+            if blocking:  # not clean: a problem is still flagged (instructions, STAPLE)
+                left_out.append({"scan": scan, "rater": row["raterID"], "problems": ", ".join(blocking)})
+                continue
             by_scan[scan].append({"file": row["filepath"], "path": ROOT / row["filepath"],
                                   "group": row["raterID"].split("_")[0], "rater": row["raterID"]})
-    return by_scan
+    return by_scan, left_out, scans
 
 
 def problems_status():
     """One line on the fix_problems.py problems, read from the <problem>_flag / <problem>_fix columns of
-    delineations.csv: not run, flagged only (no_changes) or fixed, with the number of delineations flagged."""
-    from fix_problems import PROBLEMS  # names of every problem, in the order of the instructions
+    delineations.csv: not run, or run (with no_changes or not), with the number of delineations flagged and, among
+    them, those still flagged (not fixed)."""
+    from fix_problems import PROBLEMS, still_flagged  # every problem, in their run order
     with open(CLEAN / "delineations.csv", newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     parts = []
@@ -147,9 +158,10 @@ def problems_status():
             parts.append(f"{name}: not run")
             continue
         flagged = [r for r in rows if r[f"{name}_flag"] == "True"]
-        flag_only = any(r[f"{name}_fix"].startswith("not fixed (no_changes)") for r in flagged)
-        state = "flagged only (no_changes)" if flag_only else "fixed" if flagged else "run"
-        parts.append(f"{name}: {state}, {len(flagged)} flagged")
+        no_changes = any(r[f"{name}_fix"].startswith("not fixed (no_changes)") for r in flagged)
+        still = sum(bool(still_flagged(r, (name,))) for r in flagged)
+        parts.append(f"{name}: {'run with no_changes' if no_changes else 'run'}, {len(flagged)} flagged"
+                     f"{f' ({still} still flagged)' if still else ''}")
     return "; ".join(parts)
 
 
@@ -284,9 +296,10 @@ def q(values):
     return f"{med:{fmt}} [{q1:{fmt}}–{q3:{fmt}}]"
 
 
-def report(raters, scans, n_skipped, problems):
+def report(raters, scans, n_skipped, problems, left_out=()):
     L = ["# STAPLE: reference delineations", "",
-         f"Scans of DELINEATION_CLEAN with at least {MIN_RATERS} raters ({n_skipped} scans have fewer). "
+         f"Scans of DELINEATION_CLEAN with at least {MIN_RATERS} clean delineations ({n_skipped} scans have fewer). "
+         f"{len(left_out)} delineations are not clean (a problem still flagged) and are left out (list at the end). "
          "Dice = agreement of a rater with the STAPLE reference of the same scan; values: median [Q1–Q3].", "",
          f"**Problems of fix_problems.py when this ran:** {problems}.", "",
          "## Overview", "", "| | value |", "|---|---|"]
@@ -324,7 +337,12 @@ def report(raters, scans, n_skipped, problems):
                  f"{k} ({x[f'dice_{k}']:.3f}) |")
 
     L += ["", "Detail per mask: `staple_report_raters.csv`; per scan: `staple_report_scans.csv`.", ""]
-    return "\n".join(L)
+    L += ["## Delineations left out (problems still flagged)", "",
+          "Not clean: they are left out until the problem is corrected by hand and fix_problems.py rerun.", "",
+          "| scan | rater | problems still flagged |", "|---|---|---|"]
+    L += [f"| {x['scan']} | {x['rater']} | {x['problems']} |"
+          for x in sorted(left_out, key=lambda x: (x["scan"], rater_key(x["rater"])))]
+    return "\n".join(L) + "\n"
 
 
 def up_to_date(scan_row, entries):
@@ -339,7 +357,7 @@ def up_to_date(scan_row, entries):
 
 # ================================================================ main program
 def main():
-    parser = argparse.ArgumentParser(description=f"STAPLE references for each scan with >= {MIN_RATERS} raters.")
+    parser = argparse.ArgumentParser(description=f"STAPLE references for each scan with >= {MIN_RATERS} clean delineations.")
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS,
                         help=f"scans computed in parallel (default {DEFAULT_WORKERS}, ~300 MB of memory each)")
     parser.add_argument("--resume", action="store_true",
@@ -348,9 +366,9 @@ def main():
 
     if not (CLEAN / "delineations.csv").exists():
         sys.exit(f"Missing {CLEAN / 'delineations.csv'}  (run build_clean_data.py)")
-    by_scan = collect()
+    by_scan, left_out, all_scans = collect()
     eligible = sorted(s for s in by_scan if len(by_scan[s]) >= MIN_RATERS)
-    n_skipped = len(by_scan) - len(eligible)
+    n_skipped = len(all_scans) - len(eligible)
     RESULTS.mkdir(exist_ok=True)
 
     rater_rows, scan_rows = [], []
@@ -377,7 +395,7 @@ def main():
     write_csv(scan_rows, SCANS_CSV, SCAN_FIELDS)
 
     todo = [s for s in eligible if s not in done]
-    print(f"{len(eligible)} scans with >= {MIN_RATERS} raters: {len(done)} already done, {len(todo)} to compute "
+    print(f"{len(eligible)} scans with >= {MIN_RATERS} clean delineations: {len(done)} already done, {len(todo)} to compute "
           f"({args.workers} in parallel)")
     t0 = time.time()
     try:
@@ -403,9 +421,10 @@ def main():
     scan_rows.sort(key=lambda r: r["scan"])
     write_csv(rater_rows, RATERS_CSV, RATER_FIELDS)
     write_csv(scan_rows, SCANS_CSV, SCAN_FIELDS)
-    REPORT.write_text(report(rater_rows, scan_rows, n_skipped, problems_status()), encoding="utf-8")
+    REPORT.write_text(report(rater_rows, scan_rows, n_skipped, problems_status(), left_out), encoding="utf-8")
     print(f"\n{len(scan_rows)} references in {OUT_DATA.relative_to(ROOT)}/ in {time.time() - t0:.0f} s "
-          f"({n_skipped} scans with fewer than {MIN_RATERS} raters)")
+          f"({n_skipped} scans with fewer than {MIN_RATERS} clean delineations; {len(left_out)} delineations "
+          f"left out, problems still flagged)")
     print(f"Report: {REPORT.relative_to(ROOT)} (+ {RATERS_CSV.name}, {SCANS_CSV.name})")
 
 
