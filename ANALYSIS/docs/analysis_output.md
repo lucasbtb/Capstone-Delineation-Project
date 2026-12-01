@@ -184,10 +184,11 @@ How it is made fast and safe: voxels with exactly the same votes are grouped and
 result, ~1 s for a 9-rater scan); scans run in parallel; each finished scan is saved immediately, and
 `--resume` continues after an interruption.
 
-Last run (real data, 2026-11-29, after `fix_problems.py` with swapped_labels → nuclei → stray_points, team
-delineations included): 84 scans, 361 masks; median mean Dice 1–9 of a rater vs the reference 0.79 (was 0.77
-before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (was 14); 2 scans did not converge
-(was 3).
+Last run (real data, 2026-11-30, after the new `fix_problems.py`, clean delineations only): **43 scans, 157 masks**
+(148 delineations left out, problems still flagged; 67 scans with fewer than 3 clean delineations); median mean
+Dice 1–9 of a rater vs the reference **0.836** [0.799–0.878], whole-thalamus Dice 0.904; **0** masks with a mean
+Dice < 0.5; every scan converged. Previous run (2026-11-29, every delineation kept): 84 scans, 361 masks, median
+mean Dice 0.79, whole-thalamus 0.88, 10 masks < 0.5, 2 scans not converged.
 
 ---
 
@@ -410,3 +411,8 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   of the whole data before). `staple.py` uses only clean delineations (`still_flagged`). Benchmark on the reviewed
   scans: far 27/27, gap 27/29 (8/22 rejected flagged), incomplete 11/11, shifted 4/4, stray 64/67 (4/7 rejected
   flagged), swapped 15/15, deletions: only the empty mask; 71/78 confirmed abnormal volumes explained by a flag.
+- 2026-11-30 — Real data rebuilt with the new rules (`build_clean_data.py` → `fix_problems.py` (14 min, 2 passes) →
+  `staple.py` → `build_viewer.py`), for step 4 of the plan (review of the new flags in the viewer). The table of
+  `DATA/DELINEATION_CLEAN` is identical, cell by cell, to the temporary run `2026-11-30_2039_step3-final-all-scans`
+  (13 deletions, 201 copies in `DATA/DELINEATION_BEFORE_FIX`); the benchmark still rebuilds the reviewed state
+  (run `2026-11-30_2158_after-data-run`: same scores). STAPLE: 43 references (was 84), see above.
