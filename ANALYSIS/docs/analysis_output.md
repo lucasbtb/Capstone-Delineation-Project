@@ -346,3 +346,9 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   pandas 2.1 (the Jupyter kernel `python3`, system Python 3.11.5, not `.venv`, which has pandas 3.1). `Series.map`
   with a dict whose keys are tuples turns the keys into a MultiIndex; the cell now maps with a function. Checked:
   every cell runs on pandas 2.1.1 and 3.1.2. Note that the notebook kernel and `.venv` have different pandas versions.
+- 2026-12-02 — `explore_delineations.ipynb`: new chart "Number of delineations on each scan" (after "Raters per
+  scan"): one bar per scan (labelled `C001_1` = subject C001, session 1), height = number of delineations of the scan
+  (written on top), controls (C) in blue then glaucoma (G) in orange, dashed line at 3 (STAPLE minimum), plus mean /
+  min / max per type. Counts only the delineations whose file still exists (deleted by `fix_problems.py` = not
+  counted), so 109 scans, not the 110 folders of `DELINEATION_CLEAN`. Current data: C 87 scans, mean 3.7
+  delineations (1–9); G 22 scans, mean 3.2 (1–6).
