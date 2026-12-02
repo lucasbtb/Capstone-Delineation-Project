@@ -342,3 +342,7 @@ before relabelling), whole-thalamus Dice 0.88; 10 masks with a mean Dice < 0.5 (
   `extra_nuclei` → `nuclei` → … The `extra_nuclei` counts above (4 flagged, 19 deleted by `nuclei`) were measured
   before the team delineations (group 99) were added: rerun `fix_problems.py` on the rebuilt data to get the current
   numbers.
+- 2026-12-01 — `explore_delineations.ipynb` fix: the "Sessions per subject" cell crashed with `InvalidIndexError` on
+  pandas 2.1 (the Jupyter kernel `python3`, system Python 3.11.5, not `.venv`, which has pandas 3.1). `Series.map`
+  with a dict whose keys are tuples turns the keys into a MultiIndex; the cell now maps with a function. Checked:
+  every cell runs on pandas 2.1.1 and 3.1.2. Note that the notebook kernel and `.venv` have different pandas versions.
