@@ -135,3 +135,19 @@
 2026-12-01_0002_step4-auto-fixes,problem,shifted_scan,,,,,,,5.0,4.0,0.0,0.0,0.0,1.0,0.0,100 %
 2026-12-01_0002_step4-auto-fixes,problem,stray_points,,,,,,,32.0,22.0,0.0,1.0,1.0,8.0,0.0,96 %
 2026-12-01_0002_step4-auto-fixes,problem,swapped_labels,,,,,,,26.0,15.0,0.0,0.0,0.0,7.0,4.0,79 %
+2026-12-03_1113_with-team-delineations,type,far,27.0,27.0,100 %,0.0,0.0,1.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,gap,29.0,27.0,93 %,22.0,8.0,1.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,incomplete,11.0,11.0,100 %,0.0,0.0,0.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,nuclei,1.0,1.0,100 %,3.0,0.0,5.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,shifted,4.0,4.0,100 %,0.0,0.0,0.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,stray,67.0,64.0,96 %,7.0,4.0,1.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,swapped,15.0,15.0,100 %,0.0,0.0,0.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,type,volume,78.0,71.0,91 %,11.0,0.0,0.0,,,,,,,,
+2026-12-03_1113_with-team-delineations,problem,extra_nuclei,,,,,,,4.0,0.0,0.0,0.0,0.0,4.0,0.0,–
+2026-12-03_1113_with-team-delineations,problem,far_points,,,,,,,52.0,49.0,0.0,0.0,0.0,3.0,0.0,100 %
+2026-12-03_1113_with-team-delineations,problem,incomplete,,,,,,,32.0,19.0,5.0,0.0,0.0,1.0,7.0,77 %
+2026-12-03_1113_with-team-delineations,problem,missing_frames,,,,,,,54.0,28.0,4.0,8.0,1.0,9.0,4.0,73 %
+2026-12-03_1113_with-team-delineations,problem,missing_nuclei,,,,,,,4.0,1.0,0.0,0.0,3.0,0.0,0.0,100 %
+2026-12-03_1113_with-team-delineations,problem,shifted_scan,,,,,,,5.0,4.0,0.0,0.0,0.0,1.0,0.0,100 %
+2026-12-03_1113_with-team-delineations,problem,stray_points,,,,,,,32.0,22.0,0.0,1.0,1.0,8.0,0.0,96 %
+2026-12-03_1113_with-team-delineations,problem,swapped_labels,,,,,,,26.0,15.0,0.0,0.0,0.0,7.0,4.0,79 %

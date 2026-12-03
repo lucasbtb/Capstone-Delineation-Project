@@ -1,37 +1,37 @@
 # STAPLE: reference delineations
 
-Scans of DELINEATION_CLEAN with at least 3 clean delineations (65 scans have fewer). 132 delineations are not clean (a problem still flagged) and are left out (list at the end). Dice = agreement of a rater with the STAPLE reference of the same scan; values: median [Q1–Q3].
+Scans of DELINEATION_CLEAN with at least 3 clean delineations (57 scans have fewer). 134 delineations are not clean (a problem still flagged) and are left out (list at the end). Dice = agreement of a rater with the STAPLE reference of the same scan; values: median [Q1–Q3].
 
-**Problems of fix_problems.py when this ran:** shifted_scan: run, 8 flagged (8 still flagged); swapped_labels: run, 94 flagged (11 still flagged); extra_nuclei: run, 8 flagged (6 still flagged); missing_nuclei: run, 15 flagged (2 still flagged); far_points: run, 115 flagged; stray_points: run, 90 flagged; missing_frames: run, 94 flagged (94 still flagged); incomplete: run, 74 flagged (74 still flagged); lr_flip: not run; stopped_halfway: not run.
+**Problems of fix_problems.py when this ran:** shifted_scan: run, 8 flagged (8 still flagged); swapped_labels: run, 96 flagged (11 still flagged); extra_nuclei: run, 8 flagged (6 still flagged); missing_nuclei: run, 17 flagged (2 still flagged); far_points: run, 119 flagged; stray_points: run, 93 flagged; missing_frames: run, 96 flagged (96 still flagged); incomplete: run, 74 flagged (74 still flagged); lr_flip: not run; stopped_halfway: not run.
 
 ## Overview
 
 | | value |
 |---|---|
-| scans | 45 |
-| masks used | 164 |
-| raters per scan | 4 [3–4] |
+| scans | 53 |
+| masks used | 191 |
+| raters per scan | 3 [3–4] |
 | not converged | 0 |
-| mean Dice 1–9 (per mask) | 0.834 [0.798–0.880] |
+| mean Dice 1–9 (per mask) | 0.837 [0.798–0.883] |
 | whole-thalamus Dice | 0.903 [0.883–0.925] |
 | masks with mean Dice < 0.5 | 0 |
-| unanimous voxels (thalamus) | 0.482 [0.458–0.551] |
-| uncertain voxels (prob < 0.9) | 0.048 [0.032–0.100] |
-| reference volume (mm³) | 9252 [8332–9833] |
+| unanimous voxels (thalamus) | 0.484 [0.453–0.551] |
+| uncertain voxels (prob < 0.9) | 0.052 [0.034–0.098] |
+| reference volume (mm³) | 9241 [8285–9778] |
 
 ## Agreement per nucleus
 
 | nucleus | Dice rater vs reference | STAPLE sensitivity | reference volume (mm³) |
 |---|---|---|---|
-| 1 | 0.832 [0.779–0.883] | 0.790 [0.697–0.888] | 273 [236–325] |
-| 2 | 0.821 [0.775–0.862] | 0.777 [0.707–0.840] | 714 [614–810] |
-| 3 | 0.881 [0.843–0.905] | 0.859 [0.804–0.895] | 2248 [2013–2342] |
-| 4 | 0.913 [0.889–0.938] | 0.903 [0.852–0.941] | 2937 [2751–3180] |
-| 5 | 0.835 [0.773–0.875] | 0.792 [0.699–0.883] | 218 [186–268] |
-| 6 | 0.845 [0.769–0.892] | 0.802 [0.688–0.897] | 160 [142–176] |
-| 7 | 0.749 [0.682–0.827] | 0.680 [0.565–0.772] | 304 [276–348] |
-| 8 | 0.898 [0.859–0.927] | 0.878 [0.815–0.926] | 1536 [1439–1754] |
-| 9 | 0.808 [0.752–0.862] | 0.756 [0.680–0.830] | 732 [629–786] |
+| 1 | 0.830 [0.775–0.884] | 0.789 [0.696–0.891] | 278 [238–318] |
+| 2 | 0.825 [0.770–0.865] | 0.777 [0.708–0.843] | 697 [614–810] |
+| 3 | 0.879 [0.844–0.907] | 0.859 [0.804–0.895] | 2233 [2029–2327] |
+| 4 | 0.913 [0.890–0.939] | 0.904 [0.853–0.938] | 2940 [2767–3180] |
+| 5 | 0.835 [0.772–0.876] | 0.800 [0.705–0.885] | 221 [185–255] |
+| 6 | 0.845 [0.773–0.887] | 0.802 [0.691–0.897] | 160 [142–176] |
+| 7 | 0.758 [0.672–0.831] | 0.679 [0.568–0.776] | 304 [273–345] |
+| 8 | 0.898 [0.858–0.927] | 0.878 [0.824–0.924] | 1510 [1423–1745] |
+| 9 | 0.812 [0.753–0.864] | 0.760 [0.680–0.835] | 706 [629–776] |
 
 ## Scans with the least agreement
 
@@ -41,12 +41,12 @@ Scans of DELINEATION_CLEAN with at least 3 clean delineations (65 scans have few
 | C_032_1 | 5 | 0.776 | 0.680 (5_7) | 0.047 |
 | C_022_2 | 5 | 0.781 | 0.710 (10_2) | 0.032 |
 | C_027_2 | 5 | 0.781 | 0.750 (11_1) | 0.034 |
-| C_015_1 | 3 | 0.784 | 0.714 (3_1) | 0.148 |
+| C_030_1 | 4 | 0.785 | 0.666 (99_2) | 0.050 |
+| C_051_1 | 4 | 0.790 | 0.670 (7_5) | 0.072 |
+| C_015_1 | 4 | 0.792 | 0.691 (3_1) | 0.062 |
 | C_049_2 | 4 | 0.794 | 0.751 (14_2) | 0.059 |
 | G_003_1 | 4 | 0.798 | 0.613 (10_5) | 0.046 |
 | C_026_2 | 4 | 0.799 | 0.616 (10_5) | 0.031 |
-| G_010_1 | 3 | 0.802 | 0.770 (15_5) | 0.165 |
-| C_020_2 | 4 | 0.802 | 0.705 (10_1) | 0.049 |
 
 ## Masks with the least agreement with the reference
 
@@ -57,16 +57,16 @@ Scans of DELINEATION_CLEAN with at least 3 clean delineations (65 scans have few
 | G_003_1 | 10_5 | 0.613 | 0.890 | 5 (0.000) |
 | C_026_2 | 10_5 | 0.616 | 0.881 | 5 (0.088) |
 | C_025_2 | 10_5 | 0.639 | 0.874 | 5 (0.000) |
+| C_030_1 | 99_2 | 0.666 | 0.886 | 7 (0.288) |
+| C_051_1 | 7_5 | 0.670 | 0.788 | 9 (0.351) |
 | C_023_2 | 10_2 | 0.674 | 0.891 | 7 (0.261) |
 | C_032_1 | 5_7 | 0.680 | 0.803 | 7 (0.284) |
 | G_009_2 | 14_2 | 0.686 | 0.800 | 6 (0.477) |
+| C_015_1 | 3_1 | 0.691 | 0.872 | 7 (0.118) |
 | C_021_1 | 3_1 | 0.694 | 0.841 | 9 (0.528) |
+| C_012_1 | 99_4 | 0.698 | 0.827 | 1 (0.572) |
 | C_020_2 | 10_1 | 0.705 | 0.901 | 7 (0.401) |
 | C_022_2 | 10_2 | 0.710 | 0.872 | 6 (0.615) |
-| C_015_1 | 3_1 | 0.714 | 0.881 | 7 (0.083) |
-| C_022_2 | 10_5 | 0.717 | 0.903 | 5 (0.141) |
-| G_007_1 | 13_3 | 0.718 | 0.833 | 6 (0.570) |
-| C_023_2 | 10_5 | 0.725 | 0.891 | 5 (0.279) |
 
 Detail per mask: `staple_report_raters.csv`; per scan: `staple_report_scans.csv`.
 
@@ -98,6 +98,7 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | C_009_1 | 9_1 | shifted_scan |
 | C_009_2 | 9_3 | incomplete |
 | C_009_2 | 9_4 | swapped_labels, extra_nuclei, missing_frames |
+| C_011_1 | 99_4 | missing_frames |
 | C_011_2 | 9_2 | missing_frames |
 | C_011_2 | 9_3 | missing_frames, incomplete |
 | C_011_2 | 9_4 | missing_frames |
@@ -121,12 +122,14 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | C_026_1 | 4_3 | missing_frames |
 | C_026_1 | 4_4 | missing_frames |
 | C_026_2 | 10_2 | incomplete |
-| C_027_1 | 4_4 | missing_frames, incomplete |
+| C_027_1 | 4_4 | missing_frames |
+| C_027_1 | 99_2 | incomplete |
 | C_027_2 | 11_5 | incomplete |
 | C_028_1 | 4_4 | missing_frames |
 | C_028_2 | 11_2 | missing_frames |
 | C_028_2 | 11_3 | incomplete |
 | C_029_1 | 4_4 | missing_frames |
+| C_029_1 | 99_2 | missing_frames, incomplete |
 | C_029_2 | 11_2 | missing_frames |
 | C_030_1 | 4_4 | missing_frames, incomplete |
 | C_030_2 | 11_2 | missing_frames |
@@ -170,7 +173,6 @@ Not clean: they are left out until the problem is corrected by hand and fix_prob
 | C_050_1 | 7_2 | missing_frames, incomplete |
 | C_050_1 | 7_5 | missing_frames, incomplete |
 | C_051_1 | 7_2 | missing_frames, incomplete |
-| C_051_1 | 7_5 | incomplete |
 | C_052_1 | 7_1 | missing_frames |
 | C_052_1 | 7_2 | missing_frames, incomplete |
 | C_052_1 | 7_6 | missing_frames |

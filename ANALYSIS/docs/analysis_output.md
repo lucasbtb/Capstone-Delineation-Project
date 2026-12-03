@@ -438,3 +438,7 @@ mean Dice 0.79, whole-thalamus 0.88, 10 masks < 0.5, 2 scans not converged.
   out (was 148).
 - 2026-12-01 — `ANALYSIS/flagging_report.py` → `RESULTS/flagging_report.pdf` (11 pages): how each problem is flagged and
   corrected, with numbers and before / after pictures of real cases, for the team that checks the final delineations.
+- 2026-12-03 — Team delineations back in the data (17 files in `DATA/Completed Delineations`, read through a link
+  `DATA/completed_personal_delineation` → that folder): pipeline rerun on the whole data, 425 delineations (110 scans,
+  83 raters), 15 deleted, 276 clean; STAPLE **53** references (191 masks, median Dice 0.837, none below 0.5, all
+  converged). Benchmark on the review unchanged (run `with-team-delineations`).

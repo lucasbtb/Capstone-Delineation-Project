@@ -55,8 +55,8 @@ Group 3/Rater 3d/SUBC15_ses01_Rater3d_manual_seg.nii,wrong type for its name: '.
 Group 3/Rater 3d/SUBC17_ses01_Rater3d_manual_seg.nii,wrong type for its name: '.nii' is a NIfTI,converted to .nii.gz,DATA/DELINEATION_CLEAN/C_017_1/C_017_1_3_3.nii.gz
 Group 4/Rater 4h/SUBC025_ses1_Rater4h_manual_seg.nii,wrong type for its name: '.nii' is a NIfTI,converted to .nii.gz,DATA/DELINEATION_CLEAN/C_025_1/C_025_1_4_2.nii.gz
 Group 4/Rater 4h/SUBC025_ses1_Rater4h_manual_seg.nii.gz,duplicate: exact copy of Group 4/Rater 4h/SUBC025_ses1_Rater4h_manual_seg.nii,not copied,
-Group 5/Rater 5a/Sub 32- Final.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_032_1/C_032_1_5_1.nii.gz
 Group 5/Rater 5a/Sub 32- Final.nii.gz,"name corrected (session ? -> 1, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_032_1/C_032_1_5_1.nii.gz
+Group 5/Rater 5a/Sub 32- Final.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_032_1/C_032_1_5_1.nii.gz
 Group 5/Rater 5f/SUBJEC35_ses1_rater5f_manual_seg.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_035_1/C_035_1_5_5.nii.gz
 Group 5/Rater 5f/SUBJEC36_ses1_rater5f_manual_seg.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_036_1/C_036_1_5_5.nii.gz
 Group 5/Rater 5f/SUBJEC37_ses1_rater5f_manual_seg.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_037_1/C_037_1_5_5.nii.gz
@@ -77,3 +77,5 @@ Group 7/Rater 7d/SUBC52_ses01_Rater7d_manual_seg.nii.gz,MRI instead of a mask (n
 Group 8/Rater 8b/SUB008_ses2_Rater8b_manual_seg.nii.gz,"name corrected (type ? -> C, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_008_2/C_008_2_8_2.nii.gz
 Group 9/Rater 9b/SUBC009_ses9_RATER9b_manual_seg.nii.gz,"name corrected (session 9 -> 1, NAME_FIXES)",placed with the corrected name,DATA/DELINEATION_CLEAN/C_009_1/C_009_1_9_1.nii.gz
 Group 9/Rater 9h/SUBC09_ses2_Rater9h_manual_seg.nii,wrong type for its name: '.nii' is a NIfTI,converted to .nii.gz,DATA/DELINEATION_CLEAN/C_009_2/C_009_2_9_4.nii.gz
+completed_personal_delineation/SUBC015_ses1_eliott_manual_seg.nii.gz.gz,wrong type for its name: '.nii.gz.gz' is a NIfTI in gzip,converted to .nii.gz,DATA/DELINEATION_CLEAN/C_015_1/C_015_1_99_1.nii.gz
+completed_personal_delineation/SUBC016_ses1_eliott_manual_se.nii.gz.gz,wrong type for its name: '.nii.gz.gz' is a NIfTI in gzip,converted to .nii.gz,DATA/DELINEATION_CLEAN/C_016_1/C_016_1_99_1.nii.gz
